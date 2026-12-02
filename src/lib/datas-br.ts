@@ -55,3 +55,22 @@ export function deHorarioBR(ano: number, mes: number, dia: number, hora: number,
 export function agoraBR(): Date {
   return paraHorarioBR(new Date())
 }
+
+/**
+ * Instante real (ISO UTC) de um "YYYY-MM-DDTHH:mm" escolhido no DateTimePicker,
+ * que é sempre horário de Brasília. Gravar a string crua faz o banco (UTC) ler
+ * 16:00 como 16:00 UTC, e a tarefa aparece às 13h.
+ */
+export function inputBRParaISO(valor: string): string {
+  const [data, hora] = valor.split('T')
+  const [ano, mes, dia] = data.split('-').map(Number)
+  const [h, mi] = (hora ?? '00:00').split(':').map(Number)
+  return deHorarioBR(ano, mes, dia, h, mi).toISOString()
+}
+
+/** O inverso de {@link inputBRParaISO}: instante do banco → "YYYY-MM-DDTHH:mm" em Brasília. */
+export function isoParaInputBR(iso: string): string {
+  const p = partesBR(new Date(iso))
+  const d2 = (n: number) => String(n).padStart(2, '0')
+  return `${p.ano}-${d2(p.mes)}-${d2(p.dia)}T${d2(p.hora)}:${d2(p.minuto)}`
+}

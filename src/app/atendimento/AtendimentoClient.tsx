@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import { format, isToday, isYesterday, differenceInDays, differenceInHours } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
+import { paraHorarioBR } from '@/lib/datas-br'
 import type { LeadKanban, FunnelWithStages, Profile, LeadTask, LeadContact } from '@/types/database'
 import { displayName } from '@/types/database'
 import { createClient } from '@/lib/supabase/client'
@@ -1875,7 +1876,7 @@ function LeadContextView({ detail, conv, onOpen, onUnlink, onCreateQuote, onSche
   onCreateQuote: () => void; onSchedule: () => void; onTransfer?: () => void
 }) {
   const { lead, latestNote, tasks, contacts, lastQuote } = detail
-  const fmtDate = (s: string) => format(new Date(s), "d MMM 'às' HH:mm", { locale: ptBR })
+  const fmtDate = (s: string) => format(paraHorarioBR(new Date(s)), "d MMM 'às' HH:mm", { locale: ptBR })
 
   const cardBase: React.CSSProperties = { background: '#fff', border: '1px solid #EBE7DA', borderRadius: 16, padding: 14 }
   const overline: React.CSSProperties = { fontSize: 10.5, fontWeight: 800, letterSpacing: '1px', color: '#9AA79C', textTransform: 'uppercase', marginBottom: 10, marginTop: 0 }
@@ -1967,7 +1968,7 @@ function LeadContextView({ detail, conv, onOpen, onUnlink, onCreateQuote, onSche
                 <div key={t.id} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                   <div style={{ width: 6, height: 6, borderRadius: '50%', background: overdue ? '#C05B3A' : '#F59E0B', flexShrink: 0 }} />
                   <p style={{ margin: 0, fontSize: 11, fontWeight: 600, color: '#25402C', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.titulo}</p>
-                  {t.data_limite && <span style={{ fontSize: 10, color: overdue ? '#C05B3A' : '#9AA79C', flexShrink: 0 }}>{format(new Date(t.data_limite), 'd MMM', { locale: ptBR })}</span>}
+                  {t.data_limite && <span style={{ fontSize: 10, color: overdue ? '#C05B3A' : '#9AA79C', flexShrink: 0 }}>{format(paraHorarioBR(new Date(t.data_limite)), 'd MMM', { locale: ptBR })}</span>}
                 </div>
               )
             })}

@@ -6,7 +6,7 @@ import {
   startOfMonth, endOfMonth, isSameDay, isSameMonth,
   parseISO, eachDayOfInterval, isBefore,
 } from 'date-fns'
-import { paraHorarioBR, deHorarioBR, agoraBR } from '@/lib/datas-br'
+import { paraHorarioBR, agoraBR, inputBRParaISO, isoParaInputBR } from '@/lib/datas-br'
 import { ptBR } from 'date-fns/locale'
 import type { LeadTask, Profile } from '@/types/database'
 import { displayName } from '@/types/database'
@@ -63,14 +63,6 @@ const TOTAL_H     = (END_HOUR - START_HOUR) * HOUR_HEIGHT
 const WEEK_SHORT  = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb']
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
-
-// Converte "YYYY-MM-DDTHH:mm" (horário de Brasília digitado no input) para ISO UTC
-function localInputToISO(s: string): string {
-  const [date, time] = s.split('T')
-  const [y, mo, d] = date.split('-').map(Number)
-  const [h, mi]    = time.split(':').map(Number)
-  return deHorarioBR(y, mo, d, h, mi).toISOString()
-}
 
 function taskColor(task: TaskWithLead) {
   if (task.concluida)
@@ -656,7 +648,7 @@ function TaskDetailModal({
   const [confirm, setConfirm] = useState(false)
   const [form,    setForm]    = useState({
     titulo:         task.titulo,
-    data_limite:    task.data_limite ? format(paraHorarioBR(new Date(task.data_limite)), "yyyy-MM-dd'T'HH:mm") : '',
+    data_limite:    task.data_limite ? isoParaInputBR(task.data_limite) : '',
     responsavel_id: task.responsavel_id ?? '',
     descricao:      task.descricao ?? '',
   })
@@ -672,7 +664,7 @@ function TaskDetailModal({
     setSaving(true)
     await supabase.from('lead_tasks').update({
       titulo:         form.titulo,
-      data_limite:    form.data_limite ? localInputToISO(form.data_limite) : null,
+      data_limite:    form.data_limite ? inputBRParaISO(form.data_limite) : null,
       responsavel_id: form.responsavel_id || null,
       descricao:      form.descricao || null,
     }).eq('id', task.id)
@@ -985,7 +977,7 @@ function NewTaskModal({
     await supabase.from('lead_tasks').insert({
       lead_id:        selectedLead?.id ?? null,
       titulo:         form.titulo,
-      data_limite:    form.data_limite ? localInputToISO(form.data_limite) : null,
+      data_limite:    form.data_limite ? inputBRParaISO(form.data_limite) : null,
       responsavel_id: form.responsavel_id || null,
       descricao:      form.descricao || null,
       concluida:      false,
