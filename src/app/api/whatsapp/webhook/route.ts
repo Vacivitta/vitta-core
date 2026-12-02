@@ -4,7 +4,6 @@ import { createClient }             from '@supabase/supabase-js'
 import { runAutoAssign }            from '../auto-assign/route'
 import { isValidVerifyToken }       from '@/lib/whatsapp/credentials'
 import { runWaAutomation }          from '@/lib/whatsapp/automation'
-import { MIGRACAO_VPS_URL }         from '@/lib/migracao'
 import { buscarConversaPorTelefone, buscarLeadPorTelefone } from '@/lib/whatsapp/telefone'
 import { formatarTelefone, normalizarWaPhone, variantesTelefone } from '@/lib/telefone'
 import { resumoErro } from '@/lib/log-seguro'
@@ -60,26 +59,6 @@ function isValidSignature(rawBody: string, signature: string | null, secret: str
 export async function POST(req: NextRequest) {
   const rawBody = await req.text()
 
-  // Troca para a VPS: repassa o corpo bruto (a assinatura continua válida lá).
-  // Se a VPS falhar, 503 faz a Meta reenviar o evento mais tarde.
-  if (MIGRACAO_VPS_URL) {
-    try {
-      const res = await fetch(`${MIGRACAO_VPS_URL}/api/whatsapp/webhook`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Hub-Signature-256': req.headers.get('x-hub-signature-256') ?? '',
-        },
-        body: rawBody,
-        signal: AbortSignal.timeout(10_000),
-      })
-      return new NextResponse(res.ok ? 'OK' : 'Indisponível', { status: res.ok ? 200 : 503 })
-    } catch (err) {
-      console.error('[WA webhook] repasse para a VPS falhou:', err)
-      return new NextResponse('Indisponível', { status: 503 })
-    }
-  }
-
   const appSecret = process.env.WHATSAPP_APP_SECRET
   if (!appSecret) {
     console.error('[WA webhook] WHATSAPP_APP_SECRET não configurado — requisição recusada sem processar')
@@ -98,8 +77,8 @@ export async function POST(req: NextRequest) {
     return new NextResponse('Bad Request', { status: 400 })
   }
 
-  // Responde 200 à Meta na hora e processa depois (after = waitUntil no Vercel,
-  // background no `next start`). Processar antes de responder levava vários
+  // Responde 200 à Meta na hora e processa depois (after roda em segundo plano
+  // no `next start` da VPS). Processar antes de responder levava vários
   // segundos por mensagem (dezenas de idas ao banco, mídia, automações); quando o
   // banco ficava lento a Meta não recebia a confirmação a tempo e reenviava o
   // evento mais tarde — atrasando mensagens e automações.

@@ -2,7 +2,7 @@
  * GET/POST /api/whatsapp/process-scheduled
  *
  * Processa mensagens agendadas com scheduled_for <= now() e status = 'pending'.
- * Deve ser chamado periodicamente por um cron (Vercel Cron, pg_cron, etc.).
+ * Deve ser chamado periodicamente pelo pg_cron (process-wa-scheduled-messages).
  *
  * As mensagens são reservadas por reservar_mensagens_agendadas (migração 137)
  * antes do envio: duas execuções ao mesmo tempo nunca pegam a mesma mensagem.
@@ -32,7 +32,7 @@ interface MensagemAgendada {
   components:      unknown
 }
 
-// Garante que o Vercel não mate a função antes de processar toda a fila
+// Tempo máximo da rota: cabe o lote inteiro da fila
 export const maxDuration = 60
 
 function adminClient() {
