@@ -669,6 +669,7 @@ export default function FunilClient({ initialLeads, funnels, profiles, currentUs
           lastDirByLead={lastDirByLead}
           sortMode={sortMode}
           tagsByLead={tagsByLead}
+          onArquivado={() => void reloadLeads()}
           onMarkUnread={leadId => {
             const convId = convIdByLead[leadId]
             if (!convId) return

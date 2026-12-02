@@ -394,7 +394,7 @@ async function concluir(
 ): Promise<boolean> {
   await registrarExecucao(admin, contexto(auto, alvo), resultado)
   if (disparoConsumado(resultado)) {
-    return resultado.kind === 'etapa_movida' || resultado.kind === 'modelo_enviado'
+    return resultado.kind === 'etapa_movida' || resultado.kind === 'modelo_enviado' || resultado.kind === 'lead_perdido'
   }
   if (reserva) {
     const { error } = await admin.from('wa_timed_automation_log').delete().eq('id', reserva)

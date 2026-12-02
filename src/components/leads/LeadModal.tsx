@@ -38,6 +38,7 @@ import { tagsDoTipo } from '@/lib/tags'
 import { faltandoDoErro, type ValoresFixos } from '@/lib/obrigatorios'
 import { comPessoaDoContato, dependentesDoContato, separarPessoaENegocio } from '@/lib/contatos'
 import { gravarPessoa } from '@/lib/contatos-gravacao'
+import { arquivadoForaDoFunil } from '@/lib/negocios'
 import type { Contato } from '@/types/database'
 import Link from 'next/link'
 
@@ -1148,7 +1149,9 @@ function LeadDrawer({
             {arquivado && (
               <p style={{ fontSize: 12, fontWeight: 600, color: '#5B6470', margin: '6px 0 0' }}>
                 Arquivado{lead.arquivado_em ? ` em ${format(new Date(lead.arquivado_em), 'd MMM yy', { locale: ptBR })}` : ''}
-                {arqMotivoAtual ? `: ${arqMotivoAtual}` : ''}. Fora do funil até desarquivar ou o contato mandar mensagem.
+                {arqMotivoAtual ? `: ${arqMotivoAtual}` : ''}. {arquivadoForaDoFunil({ arquivado: true, arquivado_motivo: arqMotivoAtual })
+                  ? 'Fora do funil até desarquivar; mensagens do contato ficam aqui.'
+                  : 'Fora do funil até desarquivar ou o contato mandar mensagem.'}
               </p>
             )}
             <p style={{ fontSize: 12, fontWeight: 600, color: '#9AA79C', margin: '6px 0 0' }}>
