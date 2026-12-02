@@ -7,6 +7,7 @@ import {
   addDays, addMonths, subMonths, isSameDay, isSameMonth,
 } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
+import { lerHora, HORARIOS_RAPIDOS } from '@/lib/hora'
 
 // ── Utils ─────────────────────────────────────────────────────────────────────
 
@@ -57,6 +58,7 @@ export default function DateTimePicker({
   const [selDate,  setSelDate] = useState<Date | null>(initial)
   const [hour,     setHour]   = useState<number>(initial?.getHours()   ?? 9)
   const [minute,   setMinute] = useState<number>(initial?.getMinutes() ?? 0)
+  const [horaDigitada, setHoraDigitada] = useState('')
 
   // Sincroniza se value mudar externamente
   useEffect(() => {
@@ -71,7 +73,7 @@ export default function DateTimePicker({
   function openPicker() {
     if (triggerRef.current) {
       const rect      = triggerRef.current.getBoundingClientRect()
-      const popH      = 440  // altura aproximada do popover
+      const popH      = 520  // altura aproximada do popover
       const popW      = 280
       const viewH     = window.innerHeight
       const viewW     = window.innerWidth
@@ -87,6 +89,7 @@ export default function DateTimePicker({
 
       setPopoverPos({ top, left })
     }
+    setHoraDigitada('')
     setOpen(v => !v)
   }
 
@@ -214,9 +217,44 @@ export default function DateTimePicker({
       <div style={{ borderTop: '1px solid #F1EFE5', marginTop: 14, paddingTop: 14 }}>
         <p style={{ fontSize: 11, fontWeight: 700, color: '#9AA79C', textTransform: 'uppercase', letterSpacing: '0.05em', margin: '0 0 10px' }}>Horário</p>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <TimeSpinner value={hour} min={0} max={23} onChange={setHour} label="h" />
+          <TimeSpinner value={hour} min={0} max={23} onChange={v => { setHour(v); setHoraDigitada('') }} label="h" />
           <span style={{ fontSize: 18, fontWeight: 700, color: '#25402C', lineHeight: 1 }}>:</span>
-          <TimeSpinner value={minute} min={0} max={55} step={5} onChange={setMinute} label="min" />
+          <TimeSpinner value={minute} min={0} max={55} step={5} onChange={v => { setMinute(v); setHoraDigitada('') }} label="min" />
+          <input
+            type="text"
+            inputMode="numeric"
+            aria-label="Digitar horário"
+            placeholder="ou digite 16:30"
+            value={horaDigitada}
+            onChange={e => {
+              setHoraDigitada(e.target.value)
+              const lida = lerHora(e.target.value)
+              if (lida) { setHour(lida.hora); setMinute(lida.minuto) }
+            }}
+            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleConfirm() } }}
+            style={{
+              flex: 1, minWidth: 0, marginLeft: 6, padding: '8px 10px', fontSize: 13,
+              border: `1px solid ${horaDigitada && !lerHora(horaDigitada) ? '#E8B4A0' : '#EBE7DA'}`,
+              borderRadius: 9, color: '#25402C', outline: 'none',
+            }}
+          />
+        </div>
+        <div style={{ display: 'flex', gap: 4, marginTop: 10, flexWrap: 'wrap' }}>
+          {HORARIOS_RAPIDOS.map(h => {
+            const lida = lerHora(h)!
+            const ativo = lida.hora === hour && lida.minuto === minute
+            return (
+              <button key={h} type="button"
+                onClick={() => { setHour(lida.hora); setMinute(lida.minuto); setHoraDigitada('') }}
+                style={{
+                  flex: 1, padding: '5px 0', fontSize: 11.5, fontWeight: 600, borderRadius: 7, cursor: 'pointer',
+                  border: `1px solid ${ativo ? '#3E9849' : '#EBE7DA'}`,
+                  background: ativo ? '#E8F4E6' : '#fff', color: ativo ? '#3E9849' : '#71856F',
+                }}>
+                {h}
+              </button>
+            )
+          })}
         </div>
       </div>
 

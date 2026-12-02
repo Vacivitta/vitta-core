@@ -22,10 +22,15 @@ export default async function ProdutosPage() {
     .eq('unit_id', profileData.unit_id)
     .order('nome')
 
+  // Atendente não vê custo nem margem: o custo nem chega ao navegador
+  const veCusto = (profileData as Profile).perfil !== 'atendente'
+  const products = ((productsData ?? []) as Product[])
+    .map(p => veCusto ? p : { ...p, valor_custo: null })
+
   return (
     <ProdutosClient
       currentUser={profileData as Profile}
-      initialProducts={(productsData ?? []) as Product[]}
+      initialProducts={products}
     />
   )
 }

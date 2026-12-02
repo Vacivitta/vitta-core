@@ -10,6 +10,7 @@ import type {
 } from '@/types/database'
 import { QUOTE_STATUS_LABELS, PRODUCT_TIPO_LABELS, PACOTE_DEFAULTS, PAYMENT_METHOD_LABELS, MOTIVO_RECUSA_OPTIONS } from '@/types/database'
 import { primeiraLetra } from '@/lib/texto'
+import { useProfile } from '@/context/ProfileContext'
 
 const PdfButton = dynamic(
   () => import('@/components/orcamento/PdfButton'),
@@ -105,7 +106,10 @@ export interface ModalProps {
   onSaved:         (q: QuoteRow, isNew: boolean) => void
 }
 
-export default function QuoteModal({ editing, unitId, userId, products, templates, leads, paymentFees, initialPatient, onClose, onSaved }: ModalProps) {
+export default function QuoteModal({ editing, unitId, userId, products, templates, leads, paymentFees: taxasDaUnidade, initialPatient, onClose, onSaved }: ModalProps) {
+  // Atendente não vê custo nem margem: sem as taxas, o bloco de margem não aparece
+  const { perfil } = useProfile()
+  const paymentFees = perfil === 'atendente' ? null : taxasDaUnidade
   const supabase = createClient()
 
   const [tab, setTab] = useState<'paciente' | 'itens' | 'config'>('paciente')

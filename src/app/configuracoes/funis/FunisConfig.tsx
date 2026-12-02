@@ -41,6 +41,31 @@ export default function FunisConfig({ initialFunnels, initialLeadCounts, totalPo
   const [leadCounts, setLeadCounts] = useState(initialLeadCounts)
   const [busy,       setBusy]       = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [aviso,       setAviso]       = useState<{ ok: boolean; texto: string } | null>(null)
+  const avisoTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  function mostrarAviso(ok: boolean, texto: string) {
+    if (avisoTimer.current) clearTimeout(avisoTimer.current)
+    setAviso({ ok, texto })
+    avisoTimer.current = setTimeout(() => setAviso(null), ok ? 2500 : 6000)
+  }
+
+  // Grava a etapa e só atualiza a tela se o banco confirmou; avisa o resultado
+  async function salvarEtapa(stage: FunnelStage, updates: Partial<FunnelStage>): Promise<boolean> {
+    try {
+      await updateStage(stage.id, updates)
+    } catch (e: unknown) {
+      mostrarAviso(false, (e as { message?: string })?.message ?? 'Não foi possível salvar.')
+      return false
+    }
+    setFunnels(prev => prev.map(f =>
+      f.id === stage.funnel_id
+        ? { ...f, stages: f.stages.map(s => s.id === stage.id ? { ...s, ...updates } : s) }
+        : f
+    ))
+    mostrarAviso(true, 'Salvo')
+    return true
+  }
 
   // Funnel editing
   const [editingFunnelId,  setEditingFunnelId]  = useState<string | null>(null)
@@ -140,32 +165,16 @@ export default function FunisConfig({ initialFunnels, initialLeadCounts, totalPo
 
   async function handleSaveStageName(stage: FunnelStage) {
     if (!editStageName.trim()) { setEditingStageId(null); return }
-    await updateStage(stage.id, { nome: editStageName.trim() })
-    setFunnels(prev => prev.map(f =>
-      f.id === stage.funnel_id
-        ? { ...f, stages: f.stages.map(s => s.id === stage.id ? { ...s, nome: editStageName.trim() } : s) }
-        : f
-    ))
+    if (editStageName.trim() !== stage.nome) await salvarEtapa(stage, { nome: editStageName.trim() })
     setEditingStageId(null)
   }
 
   async function handleAlertDaysChange(stage: FunnelStage, hours: number | null) {
-    await updateStage(stage.id, { alerta_horas: hours })
-    setFunnels(prev => prev.map(f =>
-      f.id === stage.funnel_id
-        ? { ...f, stages: f.stages.map(s => s.id === stage.id ? { ...s, alerta_horas: hours } : s) }
-        : f
-    ))
+    await salvarEtapa(stage, { alerta_horas: hours })
   }
 
   async function handleSlaMensalToggle(stage: FunnelStage) {
-    const next = !stage.sla_mensal
-    await updateStage(stage.id, { sla_mensal: next })
-    setFunnels(prev => prev.map(f =>
-      f.id === stage.funnel_id
-        ? { ...f, stages: f.stages.map(s => s.id === stage.id ? { ...s, sla_mensal: next } : s) }
-        : f
-    ))
+    await salvarEtapa(stage, { sla_mensal: !stage.sla_mensal })
   }
 
   async function handleResultadoChange(stage: FunnelStage, resultado: ResultadoEtapa | null) {
@@ -173,35 +182,17 @@ export default function FunisConfig({ initialFunnels, initialLeadCounts, totalPo
     const campos_obrigatorios = resultado === 'perdido' ? [] : stage.campos_obrigatorios
     if (resultado === 'perdido' && stage.campos_obrigatorios.length > 0
         && !confirm(`Etapa de perda não exige campos. Tirar as exigências de "${stage.nome}"?`)) return
-    await updateStage(stage.id, { resultado, campos_obrigatorios })
-    setFunnels(prev => prev.map(f =>
-      f.id === stage.funnel_id
-        ? { ...f, stages: f.stages.map(s => s.id === stage.id ? { ...s, resultado, campos_obrigatorios } : s) }
-        : f
-    ))
+    // Etapa de resultado não tem SLA: o negócio já terminou, não há prazo a cumprir
+    const semSla = resultado ? { alerta_horas: null, sla_mensal: false } : {}
+    await salvarEtapa(stage, { resultado, campos_obrigatorios, ...semSla })
   }
 
   async function handleObrigatoriosChange(stage: FunnelStage, campos_obrigatorios: string[]) {
-    try {
-      await updateStage(stage.id, { campos_obrigatorios })
-    } catch (e: unknown) {
-      alert((e as { message?: string })?.message ?? 'Não foi possível salvar.')
-      return
-    }
-    setFunnels(prev => prev.map(f =>
-      f.id === stage.funnel_id
-        ? { ...f, stages: f.stages.map(s => s.id === stage.id ? { ...s, campos_obrigatorios } : s) }
-        : f
-    ))
+    await salvarEtapa(stage, { campos_obrigatorios })
   }
 
   async function handleChangeColor(stage: FunnelStage, cor: string) {
-    await updateStage(stage.id, { cor })
-    setFunnels(prev => prev.map(f =>
-      f.id === stage.funnel_id
-        ? { ...f, stages: f.stages.map(s => s.id === stage.id ? { ...s, cor } : s) }
-        : f
-    ))
+    await salvarEtapa(stage, { cor })
     setColorPickerStageId(null)
   }
 
@@ -251,6 +242,20 @@ export default function FunisConfig({ initialFunnels, initialLeadCounts, totalPo
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden' }}>
+
+      {aviso && (
+        <div role="status" aria-live="polite"
+          style={{
+            position: 'fixed', bottom: 24, right: 24, zIndex: 50, maxWidth: 360,
+            padding: '10px 16px', borderRadius: 10, fontSize: 13, fontWeight: 600,
+            boxShadow: '0 6px 20px rgba(14,44,61,0.15)',
+            background: aviso.ok ? '#E8F7EE' : '#FEF2F2',
+            border: `1px solid ${aviso.ok ? '#A7E3C1' : '#FECACA'}`,
+            color: aviso.ok ? '#1D7A4F' : '#B91C1C',
+          }}>
+          {aviso.ok ? '✓ ' : ''}{aviso.texto}
+        </div>
+      )}
 
       {/* Page header */}
       <header style={{ background: '#fff', borderBottom: '1px solid #F1EFE5', padding: '18px 28px', flexShrink: 0 }}>
@@ -570,6 +575,12 @@ function SortableStageRow({
 }: StageRowProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: stage.id })
   const [alertInput, setAlertInput] = useState(stage.alerta_horas?.toString() ?? '')
+  // Etapa que virou resultado perde o SLA no banco: o campo acompanha
+  const [alertaBase, setAlertaBase] = useState(stage.alerta_horas)
+  if (alertaBase !== stage.alerta_horas) {
+    setAlertaBase(stage.alerta_horas)
+    setAlertInput(stage.alerta_horas?.toString() ?? '')
+  }
   const [mostrarExigencias, setMostrarExigencias] = useState(false)
   const exigidos = stage.campos_obrigatorios
   const ehPerda = stage.resultado === 'perdido'
@@ -625,6 +636,8 @@ function SortableStageRow({
           </span>
         )}
 
+        {/* Etapa de resultado não tem SLA (o negócio já terminou) */}
+        {!stage.resultado && (<>
         {/* SLA — alert hours */}
         <div style={{
           display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0,
@@ -668,6 +681,7 @@ function SortableStageRow({
           </svg>
           Mensal
         </button>
+        </>)}
 
         <button
           type="button"
