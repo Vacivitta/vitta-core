@@ -550,7 +550,8 @@ vínculos e tickets.
    versão `147` e rodar `notify pgrst, 'reload schema'`. Conferir: `SELECT has_function_privilege('authenticated',
    'public.fn_ticket_notifica()', 'EXECUTE');` → `false`.
 2. Ordem: **147 primeiro, deploy depois**. O app de hoje a ignora (todos os funis nascem `negocio`).
-3. Depois de um restore, reaplicar a 147 depois da 129 (ordem pós-restore).
+3. **Não reaplicar no pós-restore**: a 147 saiu da ordem (a 156 apaga o que ela criou; reaplicá-la recriaria as
+   tabelas e as funções apagadas). A ordem pós-restore tem a 156 depois da 154.
 
 Reversão: ver os cabeçalhos da `146_modulos.sql` e da `147_empresas_tickets.sql`.
 
@@ -659,10 +660,12 @@ app escreve usam `resumoErro` (`src/lib/log-seguro.ts`), que não imprime o obje
 
 Arquivar e desarquivar passam a ficar em `lead_eventos` (aba Histórico do negócio).
 
-1. Depois da 147 (recria `mesclar_leads`, que passa a levar os eventos do lead removido). Aplicar `154_eventos_do_negocio.sql` como `supabase_admin`, com `--single-transaction`; pode ser antes ou
+1. Depois da 153 e antes da 156 (a 147 saiu da ordem pós-restore; a 154 recria `mesclar_leads`, que passa a levar os
+   eventos do lead removido, e a 156 recria de novo sem empresas e tickets). Aplicar `154_eventos_do_negocio.sql`
+   como `supabase_admin`, com `--single-transaction`; pode ser antes ou
    depois do deploy (o app de hoje ignora a tabela). Registrar a versão `154` e rodar `notify pgrst, 'reload schema'`.
 2. Conferir: `select has_function_privilege('authenticated', 'public.fn_lead_evento_arquivo()', 'EXECUTE')` → `f`.
-3. Depois de um restore, reaplicar a 154 antes da 118 (ordem pós-restore).
+3. Depois de um restore, reaplicar a 154 antes da 156 e da 118 (ordem pós-restore).
 
 Reversão: ver o cabeçalho da `154_eventos_do_negocio.sql`.
 

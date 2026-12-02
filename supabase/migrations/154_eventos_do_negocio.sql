@@ -33,8 +33,12 @@
 --
 -- Não cobre: arquivamentos anteriores a esta migração (não há de onde tirar).
 --
--- Ordem pós-restore: depois da 147 (recria mesclar_leads) e antes da 118 (fecha
--- EXECUTE de fn_lead_evento_arquivo e de mesclar_leads).
+-- Ordem pós-restore: depois da 153, antes da 156 e da 118 (fecha EXECUTE de
+-- fn_lead_evento_arquivo e de mesclar_leads). A 147 saiu da ordem: a 156 apaga o
+-- que ela criou, e reaplicar a 147 recriaria as tabelas e as funções apagadas.
+-- Depois da 156, esta migração recria mesclar_leads ainda citando
+-- empresa_vinculos e tickets (tabelas que já não existem); a 156 vem logo
+-- depois na ordem e a recria sem eles.
 --
 -- Aplicar em produção é [H]: o Infra aplica, com aprovação e backup do dia, como
 -- supabase_admin, com --single-transaction; depois registra a versão '154' e roda
@@ -44,8 +48,11 @@
 -- Reversão:
 --   DROP TRIGGER IF EXISTS trg_lead_evento_arquivo ON public.leads;
 --   DROP FUNCTION IF EXISTS public.fn_lead_evento_arquivo();
---   reaplicar a seção 7 da 147_empresas_tickets.sql (mesclar_leads sem lead_eventos);
 --   DROP TABLE IF EXISTS public.lead_eventos;
+--   recriar mesclar_leads sem lead_eventos: é a mesclar_leads da 156 (que já não
+--   mexe em empresas e tickets) com as linhas de lead_eventos tiradas. A seção 7
+--   da 147 só serve se a 156 ainda não tiver sido aplicada — ela mexe em
+--   empresa_vinculos e tickets, que a 156 apaga.
 
 SET LOCAL lock_timeout = '5s';
 
