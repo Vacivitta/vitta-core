@@ -17,6 +17,8 @@ INSERT INTO public.user_units (user_id, unit_id) VALUES
   ('00000000-0000-4000-8154-000000000002', '00000000-0000-4000-8154-0000000000b0');
 INSERT INTO public.leads (id, nome, funnel_id, stage_id, unit_id) VALUES
   ('00000000-0000-4000-8154-000000000101', 'Sócio', '00000000-0000-4000-8154-0000000000d0',
+   '00000000-0000-4000-8154-0000000000e0', '00000000-0000-4000-8154-0000000000a0'),
+  ('00000000-0000-4000-8154-000000000102', 'Sócio duplicado', '00000000-0000-4000-8154-0000000000d0',
    '00000000-0000-4000-8154-0000000000e0', '00000000-0000-4000-8154-0000000000a0');
 
 -- Roda o comando com o papel e o usuário dados e MANTÉM o efeito; devolve as
@@ -96,5 +98,15 @@ BEGIN
 
   IF has_function_privilege('authenticated', 'public.fn_lead_evento_arquivo()', 'EXECUTE') THEN
     RAISE EXCEPTION 'fn_lead_evento_arquivo não deveria ser executável por authenticated';
+  END IF;
+
+  -- 7. Mesclar leva os eventos do lead removido para o mantido
+  UPDATE public.leads SET arquivado_em = now(), arquivado_motivo = 'Duplicado' WHERE id = '00000000-0000-4000-8154-000000000102';
+  r := pg_temp.como('service_role', NULL,
+    $c$SELECT public.mesclar_leads('00000000-0000-4000-8154-000000000101', '00000000-0000-4000-8154-000000000102')$c$);
+  IF r <> '1' THEN RAISE EXCEPTION 'mesclar como service_role deveria funcionar (obtido %)', r; END IF;
+  IF (SELECT count(*) FROM public.lead_eventos WHERE lead_id = '00000000-0000-4000-8154-000000000101') <> 4 THEN
+    RAISE EXCEPTION 'o evento do lead removido deveria ir para o mantido (obtido % eventos)',
+      (SELECT count(*) FROM public.lead_eventos WHERE lead_id = '00000000-0000-4000-8154-000000000101');
   END IF;
 END $$;
