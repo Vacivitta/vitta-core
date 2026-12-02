@@ -58,3 +58,29 @@ test('ganho sai do quadro depois de DIAS_GANHO_NO_QUADRO dias', () => {
   assert.equal(ganhoForaDoQuadro(g('x', DIAS_GANHO_NO_QUADRO + 1), AGORA), true)
   assert.equal(ganhoForaDoQuadro({ status: 'aberto', ganho_em: null }, AGORA), false)
 })
+
+test('arquivado como Spam, Fornecedor ou Funcionário não volta ao funil', () => {
+  for (const motivo of ['Spam', 'Fornecedor ou parceiro', 'Funcionário', 'Funcionário: sócio']) {
+    const arq = { ...n('arq', 'aberto', '2026-05-01', true), arquivado_motivo: motivo }
+    assert.deepEqual(acaoDaMensagem([arq]), { tipo: 'usar', negocio: arq }, motivo)
+    const perdidoArq = { ...n('p', 'perdido', '2026-05-01', true), arquivado_motivo: motivo }
+    assert.deepEqual(acaoDaMensagem([perdidoArq]), { tipo: 'usar', negocio: perdidoArq }, `perdido: ${motivo}`)
+  }
+})
+
+test('outros motivos de arquivamento continuam desarquivando', () => {
+  for (const motivo of ['Duplicado', 'Contato errado ou engano', 'Outro: Captação', null]) {
+    const arq = { ...n('arq', 'aberto', '2026-05-01', true), arquivado_motivo: motivo }
+    assert.equal(acaoDaMensagem([arq]).tipo, 'desarquivar', String(motivo))
+  }
+})
+
+test('negócio aberto ativo vale mais que um arquivado como Spam mais recente', () => {
+  const r = acaoDaMensagem([n('ativo', 'aberto', '2026-01-01'), { ...n('spam', 'aberto', '2026-06-01', true), arquivado_motivo: 'Spam' }])
+  assert.equal(r.negocio.id, 'ativo')
+})
+
+test('Spam antigo não segura um negócio novo depois dele', () => {
+  const r = acaoDaMensagem([{ ...n('spam', 'perdido', '2026-01-01', true), arquivado_motivo: 'Spam' }, n('p', 'perdido', '2026-06-01')])
+  assert.equal(r.tipo, 'novo')
+})

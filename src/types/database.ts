@@ -648,6 +648,19 @@ export interface QuoteWithItems extends Quote {
 
 // ---- Histórico de stages ---------------------------------------------------
 
+/** Evento do negócio (migração 154). Gravado só pelo banco (trigger). */
+export interface LeadEvento {
+  id:        string
+  lead_id:   string
+  unit_id:   string
+  tipo:      'arquivado' | 'desarquivado'
+  /** Motivo do arquivamento ("Motivo" ou "Motivo: detalhe") */
+  detalhe:   string | null
+  /** Null quando foi o sistema (ex.: mensagem recebida desarquivou) */
+  autor_id:  string | null
+  criado_em: string
+}
+
 export interface LeadStageHistory {
   id:            string
   lead_id:       string

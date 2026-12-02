@@ -209,9 +209,9 @@ async function handleMoveStage(
 
   const { data: lead, error } = await supabase
     .from('leads')
-    .select('id, stage_id, status')
+    .select('id, stage_id, status, arquivado')
     .eq('id', leadId)
-    .maybeSingle<{ id: string; stage_id: string | null; status: string }>()
+    .maybeSingle<{ id: string; stage_id: string | null; status: string; arquivado: boolean }>()
 
   if (error) return falha('banco', error)
   if (!lead) return { kind: 'pulado', motivo: 'sem_lead' }
@@ -220,6 +220,8 @@ async function handleMoveStage(
   // acaoDaMensagem): nem elas nem resolver a conversa o
   // devolvem às etapas de venda (sair de uma etapa de ganho o reabriria)
   if (lead.status === 'ganho') return { kind: 'pulado', motivo: 'negocio_ganho' }
+  // Arquivado fica fora do quadro: mensagem não o move (Spam, Fornecedor...)
+  if (lead.arquivado) return { kind: 'pulado', motivo: 'arquivado' }
 
   // Resolver a conversa é uma ação explícita do atendente: move de qualquer etapa.
   // Já as mensagens só movem a partir das etapas de atendimento.

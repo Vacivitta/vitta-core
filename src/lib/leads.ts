@@ -256,6 +256,14 @@ export async function arquivar(id: string, texto: string): Promise<void> {
   if (error) throw error
 }
 
+/** Grava o valor negociado do negócio (lead_negotiation), sem mexer na proposta nem no modelo. */
+export async function salvarValorNegociado(id: string, valor: number): Promise<void> {
+  const supabase = createClient()
+  const { error } = await supabase.from('lead_negotiation')
+    .upsert({ lead_id: id, valor_negociado: valor }, { onConflict: 'lead_id' })
+  if (error) throw error
+}
+
 export async function desarquivar(id: string): Promise<void> {
   const supabase = createClient()
   const { error } = await supabase.from('leads').update({ arquivado_em: null }).eq('id', id)

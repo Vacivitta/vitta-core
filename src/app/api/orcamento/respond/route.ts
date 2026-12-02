@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import type { AutomationTrigger, QuoteStatus } from '@/types/database'
+import { enviarModeloParaConversa } from '@/lib/automacoes/enviar-modelo'
+import { registrarExecucao, type ResultadoAutomacao } from '@/lib/automacoes/execucao'
 
 // POST /api/orcamento/respond
 // Body: { token: string, status: AutomationTrigger, motivo?: string }
@@ -94,6 +96,10 @@ export async function POST(req: NextRequest) {
       p_motivo:       motivo ?? null,
     })
     if (autoErr) console.error('[orcamento/respond] execute_quote_automation:', autoErr.message)
+    // Copiar o link de novo repete 'enviado': o modelo só vai na primeira vez.
+    if (status === 'criado' || quote.status !== status) {
+      await enviarModeloDaRegra(supabase, quote.unit_id, leadId, status)
+    }
   }
 
   // ── 4. Criar notificação in-app ao aceitar ou recusar ─────────────────────
@@ -132,4 +138,44 @@ export async function POST(req: NextRequest) {
       lead:     updatedQuote.lead        ?? null,
     } : null,
   })
+}
+
+/**
+ * Envia o modelo da regra de orçamento (quote_automations.template_id), se houver,
+ * para a conversa mais recente do contato, e registra em automation_runs.
+ */
+async function enviarModeloDaRegra(
+  supabase: ReturnType<typeof createAdminClient>,
+  unitId:   string,
+  leadId:   string,
+  status:   AutomationTrigger,
+) {
+  const { data: regra } = await supabase
+    .from('quote_automations')
+    .select('id, template_id')
+    .eq('unit_id', unitId).eq('quote_status', status).eq('ativo', true)
+    .maybeSingle<{ id: string; template_id: string | null }>()
+  if (!regra?.template_id) return
+
+  const { data: conv } = await supabase
+    .from('wa_conversations')
+    .select('id, wa_phone, conexao_id')
+    .eq('unit_id', unitId).eq('lead_id', leadId)
+    .order('last_message_at', { ascending: false, nullsFirst: false })
+    .limit(1)
+    .maybeSingle<{ id: string; wa_phone: string | null; conexao_id: string | null }>()
+
+  let resultado: ResultadoAutomacao
+  try {
+    resultado = conv
+      ? await enviarModeloParaConversa(supabase, unitId, conv, regra.template_id)
+      : { kind: 'pulado', motivo: 'sem_conversa' }
+  } catch (e) {
+    console.error('[orcamento/respond] envio do modelo:', e instanceof Error ? e.message : 'erro')
+    resultado = { kind: 'falhou', etapa: 'meta', erro: 'exceção no envio' }
+  }
+  await registrarExecucao(supabase, {
+    unitId, origem: 'evento', automationId: regra.id, gatilho: `quote_${status}`,
+    acao: 'send_template', leadId, conversationId: conv?.id ?? null,
+  }, resultado)
 }

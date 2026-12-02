@@ -12,6 +12,21 @@ export interface NegocioResumo {
   stage_id:   string | null
   created_at: string
   ganho_em:   string | null
+  /** "Motivo" ou "Motivo: detalhe" (MOTIVOS_ARQUIVAMENTO); null se não arquivado */
+  arquivado_motivo?: string | null
+}
+
+/**
+ * Motivos de arquivamento de quem não é cliente: uma mensagem nova não devolve o
+ * negócio ao funil nem abre outro. A conversa segue no Atendimento.
+ */
+export const MOTIVOS_ARQUIVADO_FORA_DO_FUNIL = ['Spam', 'Fornecedor ou parceiro', 'Funcionário'] as const
+
+/** O negócio foi arquivado por um motivo que tira o contato do funil de vez. */
+export function arquivadoForaDoFunil(n: Pick<NegocioResumo, 'arquivado' | 'arquivado_motivo'>): boolean {
+  if (!n.arquivado || !n.arquivado_motivo) return false
+  const motivo = n.arquivado_motivo.split(':')[0].trim()
+  return (MOTIVOS_ARQUIVADO_FORA_DO_FUNIL as readonly string[]).includes(motivo)
 }
 
 /**
@@ -57,6 +72,8 @@ export type AcaoDaMensagem<N extends NegocioResumo = NegocioResumo> =
 /**
  * Mensagem recebida de um contato (substitui a reabertura do negócio fechado):
  * - negócio aberto e não arquivado: a mensagem vai para ele (o mais recente);
+ * - o negócio mais recente foi arquivado como Spam, Fornecedor ou Funcionário
+ *   (arquivadoForaDoFunil): a mensagem vai para ele e ele continua arquivado;
  * - negócio aberto, mas arquivado: desarquiva (saiu do quadro sem ser fechado);
  * - negócio ganho há até DIAS_ATENDIMENTO_APOS_GANHO dias (não arquivado): a
  *   mensagem vai para ele e ele continua ganho. Depois de fechar, o cliente volta
@@ -71,6 +88,8 @@ export function acaoDaMensagem<N extends NegocioResumo>(negocios: N[], agora: nu
   const abertos = negocios.filter(n => n.status === 'aberto')
   const ativo = maisRecente(abertos.filter(n => !n.arquivado))
   if (ativo) return { tipo: 'usar', negocio: ativo }
+  const ultimo = maisRecente(negocios)
+  if (ultimo && arquivadoForaDoFunil(ultimo)) return { tipo: 'usar', negocio: ultimo }
   const arquivado = maisRecente(abertos)
   if (arquivado) return { tipo: 'desarquivar', negocio: arquivado }
   const ganhoRecente = negocios
