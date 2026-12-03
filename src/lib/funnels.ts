@@ -134,8 +134,10 @@ export async function updateStage(
   updates: Partial<Pick<FunnelStage, 'nome' | 'cor' | 'ordem' | 'alerta_horas' | 'sla_mensal' | 'resultado' | 'campos_obrigatorios'>>,
 ): Promise<void> {
   const supabase = createClient()
-  const { error } = await supabase.from('funnel_stages').update(updates).eq('id', id)
+  const { data, error } = await supabase.from('funnel_stages').update(updates).eq('id', id).select('id')
   if (error) throw error
+  // Sem permissão (RLS) o update não dá erro: só não altera nenhuma linha
+  if (!data?.length) throw new Error('A alteração não foi gravada. Recarregue a página e tente de novo.')
 }
 
 // Só exclui etapa sem nenhum lead, inclusive perdido (a coluna de perda guarda os

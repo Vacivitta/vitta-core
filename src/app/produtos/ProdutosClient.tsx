@@ -384,7 +384,7 @@ export default function ProdutosClient({ currentUser, initialProducts }: Props) 
         <div className="flex items-center justify-between">
           <div>
             <h1 className="text-base font-semibold text-gray-900">Catálogo de Vacinas</h1>
-            <p className="text-xs text-gray-400 mt-0.5">Gerencie vacinas, pacotes e serviços com precificação e margem de lucro</p>
+            <p className="text-xs text-gray-400 mt-0.5">{canEdit ? 'Gerencie vacinas, pacotes e serviços com precificação e margem de lucro' : 'Vacinas, pacotes e serviços com seus preços'}</p>
           </div>
           {canEdit && (
             <button
@@ -406,6 +406,7 @@ export default function ProdutosClient({ currentUser, initialProducts }: Props) 
         <StatCard label="Total cadastrado" value={stats.total} />
         <div className="w-px h-8 bg-gray-100" />
         <StatCard label="Ativos" value={stats.ativos} color="text-[#4EB46B]" />
+        {canEdit && <>
         <div className="w-px h-8 bg-gray-100" />
         <StatCard
           label="Margem média"
@@ -417,6 +418,7 @@ export default function ProdutosClient({ currentUser, initialProducts }: Props) 
               : 'text-[#C05B3A]'
           }
         />
+        </>}
       </div>
 
       {/* ── Filters ── */}
@@ -487,8 +489,8 @@ export default function ProdutosClient({ currentUser, initialProducts }: Props) 
               <tr>
                 <th className="text-left text-[11px] font-semibold text-gray-500 uppercase tracking-wide px-6 py-3">Produto</th>
                 <th className="text-right text-[11px] font-semibold text-gray-500 uppercase tracking-wide px-4 py-3">Valor Venda</th>
-                <th className="text-right text-[11px] font-semibold text-gray-500 uppercase tracking-wide px-4 py-3">Custo</th>
-                <th className="text-right text-[11px] font-semibold text-gray-500 uppercase tracking-wide px-4 py-3">Margem</th>
+                {canEdit && <th className="text-right text-[11px] font-semibold text-gray-500 uppercase tracking-wide px-4 py-3">Custo</th>}
+                {canEdit && <th className="text-right text-[11px] font-semibold text-gray-500 uppercase tracking-wide px-4 py-3">Margem</th>}
                 <th className="text-center text-[11px] font-semibold text-gray-500 uppercase tracking-wide px-4 py-3">Status</th>
                 {canEdit && (
                   <th className="text-right text-[11px] font-semibold text-gray-500 uppercase tracking-wide px-6 py-3">Ações</th>
@@ -563,6 +565,7 @@ function ProductRow({
         </span>
       </td>
 
+      {canEdit && <>
       {/* Custo */}
       <td className="px-4 py-3.5 text-right">
         <span className="text-sm text-gray-500">
@@ -579,6 +582,7 @@ function ProductRow({
           )}
         </div>
       </td>
+      </>}
 
       {/* Status */}
       <td className="px-4 py-3.5 text-center">
