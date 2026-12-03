@@ -32,6 +32,16 @@ bash scripts/ambiente-teste/subir.sh
 npm run dev:teste
 ```
 
+Se a porta 54321 já estiver ocupada (por exemplo, a Supabase local de outro
+projeto), o `dev:teste` **não** reaproveita o servidor que estiver lá: ele
+confere se aquele servidor aceita as chaves de `.env.ambiente-teste.local` e,
+se não aceitar, recusa e avisa — um app apontado para o banco errado faz
+teste de mentira. Para usar outra porta:
+
+```bash
+AMBIENTE_TESTE_PORTA=54399 npm run dev:teste
+```
+
 Depois, abra http://localhost:3001 e entre com um dos usuários abaixo. A senha
 (a mesma para todos) está em `AMBIENTE_TESTE_SENHA`, no `.env.ambiente-teste.local`.
 
