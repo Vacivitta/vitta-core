@@ -28,12 +28,14 @@ BEGIN
 END $$;
 
 -- ── Forma da view ────────────────────────────────────────────────────────────
--- Mesmas colunas da 132 (iguais às de leads_arquivados), na mesma ordem, e campos no fim
-SELECT pg_temp.esperar('leads_kanban = colunas da 132 + campos no fim',
+-- Mesmas colunas da 132 (iguais às de leads_arquivados), na mesma ordem, e no
+-- fim os campos e as duas colunas do agendamento (157)
+SELECT pg_temp.esperar('leads_kanban = colunas da 132 + campos e agendamento no fim',
   (SELECT string_agg(attname, ',' ORDER BY attnum) FROM pg_attribute
     WHERE attrelid = 'public.leads_kanban'::regclass AND attnum > 0 AND NOT attisdropped),
   (SELECT string_agg(attname, ',' ORDER BY attnum) FROM pg_attribute
-    WHERE attrelid = 'public.leads_arquivados'::regclass AND attnum > 0 AND NOT attisdropped) || ',campos');
+    WHERE attrelid = 'public.leads_arquivados'::regclass AND attnum > 0 AND NOT attisdropped)
+    || ',campos,agendado_para,compareceu');
 SELECT pg_temp.esperar('campos é jsonb',
   (SELECT format_type(atttypid, atttypmod) FROM pg_attribute
     WHERE attrelid = 'public.leads_kanban'::regclass AND attname = 'campos'), 'jsonb');

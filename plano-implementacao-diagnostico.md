@@ -258,8 +258,8 @@ Ver "O que a Fatia 2 entregou" no topo. Migrações reais: 154 (histórico/event
 - **Pronto quando:** aceitar um orçamento, agendar pelo chat, receber o D-1 e marcar "Compareceu: Sim" leva o card a Ganho com o valor do orçamento, sem arrastar nada.
 
 **Falta na Fatia 3 (não bloqueia a virada, mas anota):**
-- O "comparecimento obrigatório" é gravado e mostrado, mas **ainda não é exigido no caminho do quadro** (soltar o card na etapa de ganho): lá, o ganho segue direto.
-- O card do quadro não mostra a data do agendamento (a view `leads_kanban` já traz as duas colunas; falta a faixa no card).
+- O lembrete D-1 usa a reserva por alvo da regra por tempo (migração 137), que é **permanente por negócio**: um paciente que é reagendado **não** recebe um segundo lembrete na nova data (a reserva devolve "pulado" e nem aparece em `automation_runs`). Para o D-1 valer a cada agendamento, a chave da reserva precisa considerar a data do agendamento.
+- A regra por tempo roda de hora em hora e leva no máximo 50 negócios por rodada: uma fila grande leva mais de uma hora para limpar.
 - A lista do dia não tem paginação nem filtro por responsável (hoje são os agendamentos da unidade).
 - Validar na unidade Teste: agendar pelo chat, receber o D-1 (o ambiente de teste não tem modelo da Meta nem token — como na Fatia 2) e marcar comparecimento.
 

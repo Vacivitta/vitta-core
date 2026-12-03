@@ -224,3 +224,15 @@ SELECT pg_temp.esperar('com comparecimento respondido, entra em ganho',
     $c$UPDATE public.leads SET stage_id = '00000000-0000-4000-8157-0000000000e2' WHERE id = pg_temp.id(101)$c$), '1');
 SELECT pg_temp.esperar('o negócio ganho ficou com comparecimento',
   (SELECT compareceu::text || ' | ' || status FROM public.leads WHERE id = pg_temp.id(101)), 'true | ganho');
+
+-- ── A etapa de retorno também é deste funil ──────────────────────────────────
+SELECT pg_temp.esperar('etapa de retorno de outro funil é recusada',
+  pg_temp.como('authenticated', '00000000-0000-4000-8157-000000000001',
+    $c$UPDATE public.funnels SET config = jsonb_build_object(
+         'etapa_retorno', '00000000-0000-4000-8157-0000000000e1')
+       WHERE id = '00000000-0000-4000-8157-0000000000d0'$c$), 'erro 23514');
+SELECT pg_temp.esperar('etapa de retorno deste funil é aceita',
+  pg_temp.como('authenticated', '00000000-0000-4000-8157-000000000001',
+    $c$UPDATE public.funnels SET config = jsonb_build_object(
+         'etapa_retorno', '00000000-0000-4000-8157-0000000000e0')
+       WHERE id = '00000000-0000-4000-8157-0000000000d0'$c$), '1');

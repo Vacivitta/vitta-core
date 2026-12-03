@@ -83,6 +83,8 @@ interface LeadDetail {
   latestNote:   string | null
   tasks:        LeadTask[]
   lastQuote:    LastQuote | null
+  /** Total do orçamento aceito: é o valor que fecha o negócio no desfecho */
+  valorAceito:  number | null
   stageEntryAt: string | null
   contacts:     LeadContact[]
 }
@@ -550,11 +552,14 @@ export default function AtendimentoClient({ funnels, profiles, currentUser, init
 
   async function loadLeadDetail(leadId: string) {
     setLoadingLead(true)
-    const [{ data: lead }, { data: notes }, { data: tasks }, { data: quotes }, { data: stageHistory }] = await Promise.all([
+    const [{ data: lead }, { data: notes }, { data: tasks }, { data: quotes }, { data: aceito }, { data: stageHistory }] = await Promise.all([
       supabase.from('leads').select('*').eq('id', leadId).single(),
       supabase.from('lead_notes').select('conteudo').eq('lead_id', leadId).order('created_at', { ascending: false }).limit(1),
       supabase.from('lead_tasks').select('*').eq('lead_id', leadId).eq('concluida', false).order('data_limite', { nullsFirst: false }),
       supabase.from('quotes').select('id,status,total_calculado,criado_em,quote_items(quantidade,nome_snapshot)').eq('lead_id', leadId).order('criado_em', { ascending: false }).limit(1),
+      // O valor que fecha o negócio é o do orçamento aceito (não a soma dos
+      // orçamentos ativos, que é maior)
+      supabase.from('quotes').select('total_calculado').eq('lead_id', leadId).eq('status', 'aceito').order('criado_em', { ascending: false }).limit(1),
       supabase.from('lead_stage_history').select('criado_em').eq('lead_id', leadId).order('criado_em', { ascending: false }).limit(1),
     ])
     // A pessoa e os dependentes vêm do contato (5b); o lead fica com o que é do negócio
@@ -573,6 +578,7 @@ export default function AtendimentoClient({ funnels, profiles, currentUser, init
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         items_summary: ((quotes[0] as any).quote_items ?? []).map((i: any) => `${i.quantidade}× ${i.nome_snapshot}`).join(', ') || null,
       } as LastQuote : null,
+      valorAceito:  aceito?.[0]?.total_calculado ?? null,
       stageEntryAt: stageHistory?.[0]?.criado_em ?? null,
       contacts:     contatoId ? dependentesDoContato(pessoas, contatoId, leadId) : [],
     })
@@ -1289,7 +1295,7 @@ export default function AtendimentoClient({ funnels, profiles, currentUser, init
       {ganhoAberto && leadDetail && (
         <GanhoModal
           descricao={`${leadDetail.lead.nome} compareceu e o negócio vai para ganho.`}
-          valorAtual={leadDetail.lead.valor_negociado ?? leadDetail.lead.valor_proposta ?? (Number(leadDetail.lead.valor_orcamentos) || null)}
+          valorAtual={leadDetail.valorAceito ?? leadDetail.lead.valor_negociado ?? leadDetail.lead.valor_proposta ?? null}
           onCancelar={() => setGanhoAberto(false)}
           onConfirmar={confirmarGanho}
         />

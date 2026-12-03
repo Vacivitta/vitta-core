@@ -14,11 +14,16 @@
 --      false = faltou. Reagendar zera o comparecimento (trigger).
 --   2. funnels.config jsonb: a configuração de agendamento do funil, com CHECK
 --      de forma e um trigger que recusa etapa de outro funil. Só gestor muda.
+--      Chaves: rotulo_agendamento, etapa_agendamento, etapa_retorno,
+--      comparecimento_obrigatorio, antecedencia_dias.
 --   3. campos_lead.tipo aceita 'data_hora' (a 'data' de hoje é só YYYY-MM-DD) e
 --      campo_valor_valido valida esse tipo: o app manda o horário de Brasília
 --      convertido para instante (inputBRParaISO) e o banco guarda ISO.
 --   4. leads_kanban traz agendado_para e compareceu, para o card do quadro
 --      mostrar o agendamento (definição da 151 + as duas colunas).
+--   5. Funil que exige comparecimento barra o ganho sem resposta
+--      (trigger fn_lead_comparecimento): vale no quadro, no chat, na lista do
+--      dia e na automação, porque a trava é no banco.
 --
 -- Aplicar em produção é [H]: o Infra aplica, com aprovação e backup do dia, como
 -- supabase_admin, com --single-transaction; depois registra a versão '157' e roda
@@ -29,6 +34,8 @@
 -- lista da 129 e da 151.
 --
 -- Reversão (só com aprovação):
+--   DROP TRIGGER IF EXISTS trg_lead_comparecimento ON public.leads;
+--   DROP FUNCTION IF EXISTS public.fn_lead_comparecimento();
 --   DROP TRIGGER IF EXISTS trg_lead_agendamento ON public.leads;
 --   DROP FUNCTION IF EXISTS public.fn_lead_agendamento();
 --   DROP TRIGGER IF EXISTS trg_funnel_config ON public.funnels;
@@ -103,7 +110,7 @@ CREATE TRIGGER trg_lead_agendamento
 ALTER TABLE public.funnels ADD COLUMN IF NOT EXISTS config jsonb NOT NULL DEFAULT '{}'::jsonb;
 
 COMMENT ON COLUMN public.funnels.config IS
-  'Configuração do funil. Agendamento: rotulo_agendamento, etapa_agendamento, comparecimento_obrigatorio, antecedencia_dias.';
+  'Configuração do funil. Agendamento: rotulo_agendamento, etapa_agendamento, etapa_retorno, comparecimento_obrigatorio, antecedencia_dias.';
 
 DO $$
 BEGIN
@@ -119,6 +126,10 @@ BEGIN
             THEN jsonb_typeof(config->'etapa_agendamento') = 'string'
                  AND (config->>'etapa_agendamento') ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
             ELSE true END)
+      AND (CASE WHEN config ? 'etapa_retorno'
+            THEN jsonb_typeof(config->'etapa_retorno') = 'string'
+                 AND (config->>'etapa_retorno') ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+            ELSE true END)
       AND (CASE WHEN config ? 'comparecimento_obrigatorio'
             THEN jsonb_typeof(config->'comparecimento_obrigatorio') = 'boolean'
             ELSE true END)
@@ -130,23 +141,29 @@ BEGIN
   END IF;
 END $$;
 
--- A etapa de agendamento tem de ser uma etapa deste funil, e a configuração é do
--- gestor: um atendente mexe nas regras do funil, não nelas.
+-- A etapa de agendamento (e a de retorno) têm de ser etapas deste funil, e a
+-- configuração é do gestor: um atendente mexe nas regras do funil, não nelas.
 CREATE OR REPLACE FUNCTION public.fn_funnel_config()
  RETURNS trigger
  LANGUAGE plpgsql
  SET search_path TO ''
 AS $function$
+DECLARE
+  chave text;
 BEGIN
-  IF NEW.config ? 'etapa_agendamento'
-     AND (NEW.config->>'etapa_agendamento') ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' THEN
-    IF NOT EXISTS (
-      SELECT 1 FROM public.funnel_stages s
-      WHERE s.id = (NEW.config->>'etapa_agendamento')::uuid AND s.funnel_id = NEW.id
-    ) THEN
-      RAISE EXCEPTION '157: etapa_agendamento não é uma etapa deste funil' USING ERRCODE = '23514';
+  FOR chave IN
+    SELECT k FROM jsonb_object_keys(NEW.config) k
+     WHERE k IN ('etapa_agendamento', 'etapa_retorno')
+  LOOP
+    IF (NEW.config->>chave) ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' THEN
+      IF NOT EXISTS (
+        SELECT 1 FROM public.funnel_stages s
+        WHERE s.id = (NEW.config->>chave)::uuid AND s.funnel_id = NEW.id
+      ) THEN
+        RAISE EXCEPTION '157: % não é uma etapa deste funil', chave USING ERRCODE = '23514';
+      END IF;
     END IF;
-  END IF;
+  END LOOP;
 
   -- A policy de funnels já deixa só gestor (ou admin global) atualizar a linha;
   -- a trava aqui é para o dia em que a policy afrouxar, e para o servidor.
