@@ -9,10 +9,6 @@ test('orçamento vencendo ou vencido abre o orçamento; o resto abre o lead', ()
   assert.equal(destinoDaNotificacao({ type: 'chat_mention', quote_id: null, lead_id: null }), null)
 })
 
-test('ticket atribuído abre o ticket, mesmo com lead', () => {
-  assert.equal(destinoDaNotificacao({ type: 'ticket_atribuido', quote_id: null, lead_id: 'l', ticket_id: 't' }), '/tickets?ticket=t')
-})
-
 test('WhatsApp desconectado (QR Code) abre a tela de conexões para ler o QR de novo', () => {
   assert.equal(destinoDaNotificacao({ type: 'conexao_caiu', quote_id: null, lead_id: null }), '/configuracoes/conexoes')
 })

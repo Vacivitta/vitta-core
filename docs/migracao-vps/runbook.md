@@ -137,12 +137,12 @@ Resolvidas: `WHATSAPP_APP_ID`/`WHATSAPP_APP_SECRET` no Coolify (validados na Met
 - **Cada migração nova** (090 em diante): aplicar com `--single-transaction`, registrar a versão **como `supabase_admin`** (`INSERT ... (version, name) VALUES ('0NN', '<nome>') ON CONFLICT DO NOTHING`) e rodar `notify pgrst, 'reload schema'`. No Postgres 15.8 da produção, `postgres` não é superusuário e não grava no registro, de propósito (só lê, por ser membro de `pg_read_all_data`).
 - **Nunca usar a CLI do Supabase contra a produção** (`db push`, `migration repair`, `db reset`): ela tentaria aplicar 001–089.
 - **Papel:** migração com GRANT/REVOKE ou que substitui função `SECURITY DEFINER` roda como `supabase_admin`. Como `postgres`, o REVOKE não tem efeito e só gera aviso.
-- **Depois de qualquer restauração do backup (OBRIGATÓRIO): ordem pós-restore.** O restore recria as funções com o privilégio padrão (EXECUTE para `authenticated`; `anon` fechado pela 091) e sem os REVOKE das migrações; o teste de restauração de 29/10 mostrou isso nas 12 funções restritas da 118. Reaplicar, como `supabase_admin`, cada uma com `--single-transaction` (registrar versão não precisa: já estão no registro), **nesta ordem exata: 113, 115, 121, 123, 124, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 137, 138, 141, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 118** — a mesma do CLAUDE.md, e o `tests/db/run.sh` simula o restore, aplica essa ordem e confere que privilégios e definições de toda função e view do `public` voltam ao estado de antes. Por quê:
+- **Depois de qualquer restauração do backup (OBRIGATÓRIO): ordem pós-restore.** O restore recria as funções com o privilégio padrão (EXECUTE para `authenticated`; `anon` fechado pela 091) e sem os REVOKE das migrações; o teste de restauração de 29/10 mostrou isso nas 12 funções restritas da 118. Reaplicar, como `supabase_admin`, cada uma com `--single-transaction` (registrar versão não precisa: já estão no registro), **nesta ordem exata: 113, 115, 121, 123, 124, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 137, 138, 141, 143, 144, 145, 146, 148, 149, 150, 151, 152, 153, 154, 156, 118** — a mesma do CLAUDE.md, e o `tests/db/run.sh` simula o restore, aplica essa ordem e confere que privilégios e definições de toda função e view do `public` voltam ao estado de antes. Por quê:
   - **118 por último**: a guarda dela aborta se alguma `SECURITY DEFINER` estiver aberta para `authenticated` fora da lista dela, e depois do restore estão abertas as de 121–133 (`mesclar_leads`, `registrar_erro_app`, funções de `lead_tags`, `lead_anexos` e de tags por tipo). A 090 não serve mais (a guarda dela é anterior à `is_gestor()`).
   - **113 e 115** fecham de novo as funções de trigger `fn_guard_lead_unit_change` e `fn_guard_unit_tipo`; **123** e **124** fecham `reservar_destinatarios_campanha` e `registrar_erro_app`.
   - **121 → 126 → 127 → 128 → 129**: cada uma recria `mesclar_leads` inteira a partir da anterior; a 129 tem de ser a última delas (parar antes traz uma versão que perde o status, recusa toda mesclagem ou perde os campos do lead removido).
   - **126 → 131 → 132 → 134**: 126 recria `leads_kanban`/`leads_arquivados` e `execute_quote_automation` com as regras antigas; 131 traz de volta a versão da automação que leva o perdido à etapa de perda; 132 recria as duas views com a regra do arquivamento (a 131 depois dela aborta: reaplicar a 132 de novo); 134 acrescenta `campos` à `leads_kanban` e só roda sobre a forma da 132. A 126 reaplicada não mexe em arquivamentos (`arquivado` é gerada).
-  - **130** depois da 129 (depende dela), **133** depois da 132 e antes da 118, **135** depois da 132 (fecha as funções de trigger dela e o `anon` de `criar_campanha`), **137** em qualquer ponto antes da 118 (fecha o `authenticated` de `reservar_mensagens_agendadas` e `reservar_disparo_por_tempo`), **138** em qualquer ponto antes da 118 (fecha `fn_quote_expirado_automacao`), **141** em qualquer ponto antes da 118 (fecha as funções de trigger `fn_valida_fuso` e `fn_horario_mesma_unidade`), **143** em qualquer ponto antes da 118 (fecha `fn_conexao_dona`, `fn_wa_config_conexao` e `fn_conversa_conexao`), **144** em qualquer ponto antes da 118 (fecha o `authenticated` de `reservar_envio_conexao`), **145** depois da 121 e da 143 (recria `auto_link_wa_conversation` e `fn_conversa_conexao`; fecha `fn_conexao_limite`), **146** em qualquer ponto antes da 118 (fecha `fn_exige_modulo`), **147** depois da 129 (recria `mesclar_leads` com empresas e tickets; fecha `fn_ticket_notifica` e as funções de trigger dela), **148** em qualquer ponto antes da 118 (fecha as funções do espelho de contatos), **149** depois da 148 (recria `fn_lead_contato_espelho` com o filtro de "mudou de fato"; fecha `fn_contato_espelho` e `fn_contato_atualizado`; refaz o GRANT por coluna de `contatos`), **150** depois da 145 e da 149 (recria `auto_link_wa_conversation`, `fn_lead_contato`, `fn_lead_contato_espelho` e `fn_lead_contato_apaga`), **151** depois da 130, da 134 e da 150 (recria `fn_campo_lead`, `fn_lead_campos`, `fn_lead_obrigatorios`, `fn_lead_contato` e a `leads_kanban`; fecha `fn_contato_campos`), **152** depois da 150 (recria `trg_lead_contato_espelho` com status e stage_id; fecha `fn_lead_contato_troca`, `fn_lead_dependentes_ficam` e `abrir_negocio_da_mensagem`), **153** depois da 152 (recria `abrir_negocio_da_mensagem` com a recusa a JWT do app; fecha `mesclar_contatos`), **154** depois da 147 e antes da 118 (recria `mesclar_leads` levando `lead_eventos`; fecha a função de trigger `fn_lead_evento_arquivo`).
+  - **130** depois da 129 (depende dela), **133** depois da 132 e antes da 118, **135** depois da 132 (fecha as funções de trigger dela e o `anon` de `criar_campanha`), **137** em qualquer ponto antes da 118 (fecha o `authenticated` de `reservar_mensagens_agendadas` e `reservar_disparo_por_tempo`), **138** em qualquer ponto antes da 118 (fecha `fn_quote_expirado_automacao`), **141** em qualquer ponto antes da 118 (fecha as funções de trigger `fn_valida_fuso` e `fn_horario_mesma_unidade`), **143** em qualquer ponto antes da 118 (fecha `fn_conexao_dona`, `fn_wa_config_conexao` e `fn_conversa_conexao`), **144** em qualquer ponto antes da 118 (fecha o `authenticated` de `reservar_envio_conexao`), **145** depois da 121 e da 143 (recria `auto_link_wa_conversation` e `fn_conversa_conexao`; fecha `fn_conexao_limite`), **146** em qualquer ponto antes da 118 (fecha `fn_exige_modulo`), **147** fora da ordem (a 156 apaga as tabelas e as funções dela; reaplicá-la as criaria de novo), **148** em qualquer ponto antes da 118 (fecha as funções do espelho de contatos), **149** depois da 148 (recria `fn_lead_contato_espelho` com o filtro de "mudou de fato"; fecha `fn_contato_espelho` e `fn_contato_atualizado`; refaz o GRANT por coluna de `contatos`), **150** depois da 145 e da 149 (recria `auto_link_wa_conversation`, `fn_lead_contato`, `fn_lead_contato_espelho` e `fn_lead_contato_apaga`), **151** depois da 130, da 134 e da 150 (recria `fn_campo_lead`, `fn_lead_campos`, `fn_lead_obrigatorios`, `fn_lead_contato` e a `leads_kanban`; fecha `fn_contato_campos`), **152** depois da 150 (recria `trg_lead_contato_espelho` com status e stage_id; fecha `fn_lead_contato_troca`, `fn_lead_dependentes_ficam` e `abrir_negocio_da_mensagem`), **153** depois da 152 (recria `abrir_negocio_da_mensagem` com a recusa a JWT do app; fecha `mesclar_contatos`), **154** antes da 118 (recria `mesclar_leads` levando `lead_eventos`; fecha a função de trigger `fn_lead_evento_arquivo`), **156** depois da 154 e antes da 118 (recria `mesclar_leads` sem empresas e tickets; fecha `fn_ticket_notifica` e as funções de trigger dela).
   Conferir depois com `has_function_privilege`: `anon` = `false` em todas as funções `SECURITY DEFINER` e `authenticated` = `true` só em `is_global_admin`, `is_admin`, `is_gestor`, `get_agent_stats` e nas duas `record_stage_history`. Migração nova que crie função com REVOKE, recrie função ou view destas entra nesta ordem (e no `ordem_pos_restore` do `tests/db/run.sh`, que confere que este texto e o CLAUDE.md trazem a mesma sequência).
 
 ## Campanhas de WhatsApp: migração 123 e job `process-wa-campaigns` (passo manual, [H])
@@ -543,11 +543,15 @@ desligado é recusado (23514); o que já existe continua. Só a marca liga e des
 aviso pessoal ao responsável (`notifications.ticket_id`, tipo `ticket_atribuido`). Recria `mesclar_leads` para mover
 vínculos e tickets.
 
+> **Substituída pela 156** (02/12/2026): o módulo Empresas e Tickets saiu do produto. A 156 apaga o que a 147 criou. A 147
+> sai da ordem pós-restore (reaplicá-la recriaria as tabelas apagadas).
+
 1. Depois da 146. Aplicar `147_empresas_tickets.sql` como `supabase_admin`, com `--single-transaction`; registrar a
    versão `147` e rodar `notify pgrst, 'reload schema'`. Conferir: `SELECT has_function_privilege('authenticated',
    'public.fn_ticket_notifica()', 'EXECUTE');` → `false`.
 2. Ordem: **147 primeiro, deploy depois**. O app de hoje a ignora (todos os funis nascem `negocio`).
-3. Depois de um restore, reaplicar a 147 depois da 129 (ordem pós-restore).
+3. **Não reaplicar no pós-restore**: a 147 saiu da ordem (a 156 apaga o que ela criou; reaplicá-la recriaria as
+   tabelas e as funções apagadas). A ordem pós-restore tem a 156 depois da 154.
 
 Reversão: ver os cabeçalhos da `146_modulos.sql` e da `147_empresas_tickets.sql`.
 
@@ -656,9 +660,37 @@ app escreve usam `resumoErro` (`src/lib/log-seguro.ts`), que não imprime o obje
 
 Arquivar e desarquivar passam a ficar em `lead_eventos` (aba Histórico do negócio).
 
-1. Depois da 147 (recria `mesclar_leads`, que passa a levar os eventos do lead removido). Aplicar `154_eventos_do_negocio.sql` como `supabase_admin`, com `--single-transaction`; pode ser antes ou
+1. Depois da 153 e antes da 156 (a 147 saiu da ordem pós-restore; a 154 recria `mesclar_leads`, que passa a levar os
+   eventos do lead removido, e a 156 recria de novo sem empresas e tickets). Aplicar `154_eventos_do_negocio.sql`
+   como `supabase_admin`, com `--single-transaction`; pode ser antes ou
    depois do deploy (o app de hoje ignora a tabela). Registrar a versão `154` e rodar `notify pgrst, 'reload schema'`.
 2. Conferir: `select has_function_privilege('authenticated', 'public.fn_lead_evento_arquivo()', 'EXECUTE')` → `f`.
-3. Depois de um restore, reaplicar a 154 antes da 118 (ordem pós-restore).
+3. Depois de um restore, reaplicar a 154 antes da 156 e da 118 (ordem pós-restore).
 
 Reversão: ver o cabeçalho da `154_eventos_do_negocio.sql`.
+
+## Remoção de empresas e tickets: migração 156 ([H])
+
+O módulo Empresas e Tickets saiu do produto (decisão de 02/12/2026). A 156 apaga do banco o que a 147 criou: as
+tabelas `empresas`, `empresa_vinculos` e `tickets`; as colunas `wa_conversations.empresa_id` e
+`notifications.ticket_id`; as funções `fn_empresa_vinculo_unidade`, `fn_conversa_empresa`, `fn_ticket_consistente`,
+`fn_ticket_notifica`, `fn_funil_objeto_fixo` e `fn_lead_funil_negocio`; e o funil de ticket que sobrou (com as etapas e
+os motivos de perda dele, em cascata). `funnels.objeto` passa a aceitar só `negocio` (a coluna fica: 12 lugares do
+app e funções do banco filtram por ela). `unidade_modulos` fica com os quatro módulos que restam (orçamentos,
+catálogo, campanhas e QR Code). `mesclar_leads` é recriada sem empresas e tickets — sem isto, toda mesclagem de
+lead passaria a recusar.
+
+1. Depois da 154 e da 155 (a 154 recria `mesclar_leads`; a 156 recria de novo, sem empresas e tickets). Aplicar
+   `156_remove_empresas_tickets.sql` como `supabase_admin`, com `--single-transaction`; registrar a versão `156` e
+   rodar `notify pgrst, 'reload schema'`.
+2. **MIGRAÇÃO DESTRUTIVA**: precisa de backup do dia confirmado e de aprovação específica do Infra. Antes de
+   aplicar, conferir o que será apagado: `SELECT count(*) FROM public.empresas;` e `SELECT count(*) FROM
+   public.tickets;` (em produção, 1 e 1 — dados de teste da CS, na unidade Teste).
+3. Ordem: **deploy do app primeiro, migração depois**. O app novo não lê nenhuma dessas tabelas; o app antigo quebraria
+   (ele seleciona `notifications.ticket_id` e `wa_conversations.empresa_id`, que a 156 apaga).
+4. Conferir depois: `SELECT to_regclass('public.tickets');` → `null`; `select
+   has_function_privilege('authenticated', 'public.mesclar_leads(uuid,uuid,uuid)', 'EXECUTE')` → `f`.
+5. Depois de um restore, reaplicar a 156 depois da 154 (ordem pós-restore). A 147 sai da ordem: reapplicá-la
+   recriaria as tabelas que a 156 apaga.
+
+Reversão: ver o cabeçalho da `156_remove_empresas_tickets.sql`.

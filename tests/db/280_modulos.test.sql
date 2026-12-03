@@ -20,8 +20,8 @@ BEGIN
   IF NOT (public.modulo_ativo(u, 'orcamentos') AND public.modulo_ativo(u, 'catalogo') AND public.modulo_ativo(u, 'campanhas')) THEN
     RAISE EXCEPTION 'orçamentos, catálogo e campanhas nascem ligados';
   END IF;
-  IF public.modulo_ativo(u, 'qrcode') OR public.modulo_ativo(u, 'empresas') OR public.modulo_ativo(u, 'tickets') THEN
-    RAISE EXCEPTION 'QR Code, empresas e tickets nascem desligados';
+  IF public.modulo_ativo(u, 'qrcode') THEN
+    RAISE EXCEPTION 'QR Code nasce desligado';
   END IF;
 
   INSERT INTO public.products (unit_id, nome) VALUES (u, 'Vacina com catálogo ligado');
@@ -81,11 +81,11 @@ INSERT INTO casos (caso, papel, usuario, comando, esperado) VALUES
   ('quem é de fora não lê', 'authenticated', '00000000-0000-4000-8146-000000000009',
    $c$SELECT * FROM public.unidade_modulos WHERE unit_id = '00000000-0000-4000-8146-0000000000a0'$c$, '0'),
   ('gestor da unidade não liga módulo', 'authenticated', '00000000-0000-4000-8146-000000000001',
-   $c$INSERT INTO public.unidade_modulos (unit_id, modulo, ativo) VALUES ('00000000-0000-4000-8146-0000000000a0', 'tickets', true)$c$, 'erro 42501'),
+   $c$INSERT INTO public.unidade_modulos (unit_id, modulo, ativo) VALUES ('00000000-0000-4000-8146-0000000000a0', 'qrcode', true)$c$, 'erro 42501'),
   ('gestor da unidade não desliga módulo', 'authenticated', '00000000-0000-4000-8146-000000000001',
    $c$UPDATE public.unidade_modulos SET ativo = false WHERE unit_id = '00000000-0000-4000-8146-0000000000a0'$c$, '0'),
   ('a marca liga módulo', 'authenticated', '00000000-0000-4000-8146-000000000005',
-   $c$INSERT INTO public.unidade_modulos (unit_id, modulo, ativo) VALUES ('00000000-0000-4000-8146-0000000000a0', 'tickets', true)$c$, '1'),
+   $c$INSERT INTO public.unidade_modulos (unit_id, modulo, ativo) VALUES ('00000000-0000-4000-8146-0000000000a0', 'qrcode', true)$c$, '1'),
   ('anon não lê', 'anon', NULL, $c$SELECT * FROM public.unidade_modulos$c$, 'erro 42501');
 
 DO $$
