@@ -70,7 +70,11 @@ const TIMED_CONDITIONS = [
   { key: 'no_agent_reply',    label: 'Sem resposta do atendente',      desc: 'Paciente enviou mensagem e nenhum atendente respondeu' },
   { key: 'lead_stuck_stage',  label: 'Lead parado na mesma etapa',     desc: 'Lead está na mesma etapa do funil há muito tempo' },
   { key: 'lead_no_task',      label: 'Lead sem tarefa futura agendada', desc: 'Lead ativo sem nenhuma tarefa pendente' },
+  { key: 'agendado_amanha',   label: 'Agendado para amanhã',           desc: 'Negócio com data de retorno amanhã (a antecedência vem do funil)' },
 ]
+
+/** Condições em que o tempo configurado não vale: o gatilho já tem data. */
+const SEM_THRESHOLD = new Set(['agendado_amanha'])
 
 const TIMED_ACTIONS = [
   { key: 'send_template', label: 'Enviar template WhatsApp' },
@@ -349,7 +353,7 @@ export default function AutomacoesClient({
                   </div>
 
                   {/* Threshold */}
-                  {newCondition && (
+                  {newCondition && !SEM_THRESHOLD.has(newCondition) && (
                     <div>
                       <Label>Após quanto tempo</Label>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -362,6 +366,13 @@ export default function AutomacoesClient({
                         </span>
                       </div>
                     </div>
+                  )}
+
+                  {newCondition && SEM_THRESHOLD.has(newCondition) && (
+                    <p style={{ fontSize: 12, color: '#9AA79C', margin: 0 }}>
+                      A antecedência vem da configuração do funil (Configurações → Funis → Agendamento).
+                      Sem filtro de funil, vale um dia antes.
+                    </p>
                   )}
 
                   {/* Filters */}

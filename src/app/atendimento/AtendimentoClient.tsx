@@ -4,7 +4,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import { format, isToday, isYesterday, differenceInDays, differenceInHours } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
-import { paraHorarioBR } from '@/lib/datas-br'
+import { paraHorarioBR, inputBRParaISO, isoParaInputBR } from '@/lib/datas-br'
 import type { LeadKanban, FunnelWithStages, Profile, LeadTask, LeadContact } from '@/types/database'
 import { displayName } from '@/types/database'
 import { createClient } from '@/lib/supabase/client'
@@ -17,6 +17,10 @@ import TagsBar from '@/components/whatsapp/TagsBar'
 import NewConversationModal from '@/components/whatsapp/NewConversationModal'
 import { primeiraLetra } from '@/lib/texto'
 import NovoOrcamentoRapido from '@/components/orcamento/NovoOrcamentoRapido'
+import GanhoModal from '@/components/leads/GanhoModal'
+import DateTimePicker from '@/components/ui/DateTimePicker'
+import { agendarLead, marcarCompareceu, marcarGanho, moveLeadStage, salvarValorNegociado } from '@/lib/leads'
+import { etapaDoAgendamento, etapaDoRetorno, rotuloDoAgendamento } from '@/lib/agendamento'
 import { useRolagemNoFim } from '@/components/whatsapp/useRolagemNoFim'
 import { normalizarTelefone } from '@/lib/telefone'
 import { comPessoaDoContato, dependentesDoContato, nomeDaPessoaDaConversa, nomesDosDependentes } from '@/lib/contatos'
@@ -196,6 +200,78 @@ export default function AtendimentoClient({ funnels, profiles, currentUser, init
   const [transferFunnelId, setTransferFunnelId] = useState('')
   const [transferObs,      setTransferObs]      = useState('')
   const [transferSaving,   setTransferSaving]   = useState(false)
+
+  // ── Agendamento (Fatia 3, migração 157) ──
+  const [agendarAberto,    setAgendarAberto]    = useState(false)
+  const [agendarValor,     setAgendarValor]     = useState('')
+  const [agendarSalvando,  setAgendarSalvando]  = useState(false)
+  const [compareceuAberto, setCompareceuAberto] = useState(false)
+  const [ganhoAberto,      setGanhoAberto]      = useState(false)
+  const [agendaErro,       setAgendaErro]       = useState<string | null>(null)
+
+  // Configuração de agendamento do funil do negócio em foco: o rótulo que
+  // aparece, a etapa do negócio agendado e a etapa de retorno.
+  const funilDoLead     = leadDetail ? funnels.find(f => f.id === leadDetail.lead.funnel_id) : undefined
+  const cfgAgendamento  = funilDoLead?.config ?? {}
+  const rotuloAgendamento = rotuloDoAgendamento(cfgAgendamento)
+
+  /** Abre o modal de agendamento, já com a data gravada (ou em branco). */
+  function abrirAgendamento() {
+    if (!leadDetail) return
+    setAgendaErro(null)
+    setAgendarValor(leadDetail.lead.agendado_para ? isoParaInputBR(leadDetail.lead.agendado_para) : '')
+    setAgendarAberto(true)
+  }
+
+  /** Grava a data e a hora e move o card para a etapa de agendamento do funil. */
+  async function confirmarAgendamento() {
+    if (!leadDetail || !agendarValor) return
+    setAgendarSalvando(true)
+    setAgendaErro(null)
+    try {
+      await agendarLead(leadDetail.lead.id, inputBRParaISO(agendarValor))
+      const etapa = etapaDoAgendamento(cfgAgendamento, funilDoLead?.stages ?? [], leadDetail.lead.stage_id)
+      if (etapa) {
+        await moveLeadStage(leadDetail.lead.id, etapa.id, etapa.ordem, leadDetail.lead.stage_id, 'chat')
+      }
+      setAgendarAberto(false)
+      await loadLeadDetail(leadDetail.lead.id)
+    } catch (e: unknown) {
+      setAgendaErro((e as { message?: string })?.message ?? 'Não foi possível agendar.')
+    } finally {
+      setAgendarSalvando(false)
+    }
+  }
+
+  /**
+   * Comparecimento: "sim" abre o modal de desfecho (o ganho fecha o negócio);
+   * "não" marca que faltou e devolve o card para a etapa de retorno do funil.
+   */
+  async function responderCompareceu(compareceu: boolean) {
+    if (!leadDetail) return
+    setCompareceuAberto(false)
+    if (compareceu) { setGanhoAberto(true); return }
+    try {
+      await marcarCompareceu(leadDetail.lead.id, false)
+      const etapa = etapaDoRetorno(cfgAgendamento, funilDoLead?.stages ?? [], leadDetail.lead.stage_id)
+      if (etapa) {
+        await moveLeadStage(leadDetail.lead.id, etapa.id, etapa.ordem, leadDetail.lead.stage_id, 'chat')
+      }
+      await loadLeadDetail(leadDetail.lead.id)
+    } catch (e: unknown) {
+      alert((e as { message?: string })?.message ?? 'Não foi possível registrar o comparecimento.')
+    }
+  }
+
+  /** Confirmação do ganho depois do "compareceu: sim": grava o valor e marca ganho. */
+  async function confirmarGanho(valor: number | null) {
+    if (!leadDetail) return
+    if (valor != null) await salvarValorNegociado(leadDetail.lead.id, valor)
+    await marcarCompareceu(leadDetail.lead.id, true)
+    await marcarGanho(leadDetail.lead.id)
+    setGanhoAberto(false)
+    await loadLeadDetail(leadDetail.lead.id)
+  }
 
   /** Carrega unidades disponíveis e abre o modal de transferência entre unidades. */
   async function openTransferModal() {
@@ -1030,6 +1106,9 @@ export default function AtendimentoClient({ funnels, profiles, currentUser, init
               <LeadContextView detail={leadDetail} conv={selectedConv} onOpen={lead => setModalLead(lead)} onUnlink={unlinkLead}
                 onCreateQuote={() => setOrcamentoLeadId(selectedConv.lead_id)}
                 onSchedule={() => router.push('/agenda')}
+                onAgendar={abrirAgendamento}
+                onCompareceu={() => { setAgendaErro(null); setCompareceuAberto(true) }}
+                rotuloAgendamento={rotuloAgendamento}
                 onTransfer={openTransferModal} />
             ) : (
               <LinkLeadView showPanel={showLinkPanel} onToggle={() => setShowLinkPanel(v => !v)}
@@ -1152,6 +1231,68 @@ export default function AtendimentoClient({ funnels, profiles, currentUser, init
             </div>
           </div>
         </div>
+      )}
+
+      {/* ── Modal de agendamento ── */}
+      {agendarAberto && leadDetail && (
+        <div style={{ position: 'fixed', inset: 0, zIndex: 60, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, background: 'rgba(37,64,44,0.35)' }}>
+          <div role="dialog" aria-labelledby="agendar-titulo" style={{ background: '#fff', borderRadius: 18, boxShadow: '0 20px 60px -15px rgba(37,64,44,0.35)', width: '100%', maxWidth: 380, padding: 20 }}>
+            <h3 id="agendar-titulo" style={{ fontWeight: 800, color: '#25402C', fontSize: 16, margin: '0 0 2px' }}>{rotuloAgendamento}</h3>
+            <p style={{ fontSize: 12, color: '#71856F', marginBottom: 16 }}>
+              Data e hora do retorno. O horário é o de Brasília.
+            </p>
+            <DateTimePicker value={agendarValor} onChange={v => setAgendarValor(v)} minNow />
+            {agendaErro && <p style={{ fontSize: 12, color: '#C4534A', margin: '8px 0 0' }}>{agendaErro}</p>}
+            <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
+              <button onClick={() => setAgendarAberto(false)} disabled={agendarSalvando}
+                style={{ flex: 1, padding: '8px', fontSize: 13, border: '1px solid #EBE7DA', borderRadius: 12, background: 'transparent', cursor: 'pointer', color: '#71856F' }}>
+                Cancelar
+              </button>
+              <button onClick={() => void confirmarAgendamento()} disabled={!agendarValor || agendarSalvando}
+                style={{ flex: 1, padding: '8px', fontSize: 13, background: '#3E9849', color: '#fff', borderRadius: 12, border: 'none', cursor: 'pointer', fontWeight: 700, opacity: (!agendarValor || agendarSalvando) ? 0.5 : 1 }}>
+                {agendarSalvando ? 'Salvando...' : 'Agendar'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Modal do comparecimento ── */}
+      {compareceuAberto && leadDetail && (
+        <div style={{ position: 'fixed', inset: 0, zIndex: 60, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, background: 'rgba(37,64,44,0.35)' }}>
+          <div role="dialog" aria-labelledby="compareceu-titulo" style={{ background: '#fff', borderRadius: 18, boxShadow: '0 20px 60px -15px rgba(37,64,44,0.35)', width: '100%', maxWidth: 380, padding: 20 }}>
+            <h3 id="compareceu-titulo" style={{ fontWeight: 800, color: '#25402C', fontSize: 16, margin: '0 0 2px' }}>O paciente compareceu?</h3>
+            <p style={{ fontSize: 12, color: '#71856F', marginBottom: 16 }}>
+              {leadDetail.lead.nome}{leadDetail.lead.agendado_para
+                ? ` — ${rotuloAgendamento.toLowerCase()}: ${format(paraHorarioBR(new Date(leadDetail.lead.agendado_para)), "d MMM 'às' HH:mm", { locale: ptBR })}`
+                : ''}
+            </p>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button onClick={() => void responderCompareceu(false)}
+                style={{ flex: 1, padding: 9, fontSize: 13, border: '1px solid #EBE7DA', borderRadius: 12, background: '#fff', cursor: 'pointer', color: '#71856F', fontWeight: 700 }}>
+                Não compareceu
+              </button>
+              <button onClick={() => void responderCompareceu(true)}
+                style={{ flex: 1, padding: 9, fontSize: 13, background: '#3E9849', color: '#fff', borderRadius: 12, border: 'none', cursor: 'pointer', fontWeight: 700 }}>
+                Compareceu
+              </button>
+            </div>
+            <button onClick={() => setCompareceuAberto(false)}
+              style={{ width: '100%', marginTop: 8, padding: 8, fontSize: 12, background: 'transparent', border: 'none', cursor: 'pointer', color: '#9AA79C' }}>
+              Cancelar
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ── Desfecho depois do comparecimento ── */}
+      {ganhoAberto && leadDetail && (
+        <GanhoModal
+          descricao={`${leadDetail.lead.nome} compareceu e o negócio vai para ganho.`}
+          valorAtual={leadDetail.lead.valor_negociado ?? leadDetail.lead.valor_proposta ?? (Number(leadDetail.lead.valor_orcamentos) || null)}
+          onCancelar={() => setGanhoAberto(false)}
+          onConfirmar={confirmarGanho}
+        />
       )}
 
       <style>{`@keyframes spin { to { transform: rotate(360deg) } } @keyframes pulse { 0%,100% { opacity: 1 } 50% { opacity: 0.4 } }`}</style>
@@ -1830,10 +1971,12 @@ function quoteStatusStyle(s: string): React.CSSProperties {
 }
 
 /** Painel lateral com dados do lead vinculado à conversa: cliente, tarefas, família, anotações, orçamento e ações rápidas. */
-function LeadContextView({ detail, conv, onOpen, onUnlink, onCreateQuote, onSchedule, onTransfer }: {
+function LeadContextView({ detail, conv, onOpen, onUnlink, onCreateQuote, onSchedule, onAgendar, onCompareceu, rotuloAgendamento, onTransfer }: {
   detail: LeadDetail; conv: WaConversation
   onOpen: (l: LeadKanban) => void; onUnlink: () => void
   onCreateQuote: () => void; onSchedule: () => void; onTransfer?: () => void
+  onAgendar: () => void; onCompareceu: () => void
+  rotuloAgendamento: string
 }) {
   const { lead, latestNote, tasks, contacts, lastQuote } = detail
   const fmtDate = (s: string) => format(paraHorarioBR(new Date(s)), "d MMM 'às' HH:mm", { locale: ptBR })
@@ -1898,6 +2041,35 @@ function LeadContextView({ detail, conv, onOpen, onUnlink, onCreateQuote, onSche
         <Link href={`/contatos/${lead.contato_id}`} style={{ fontSize: 11, fontWeight: 800, color: '#3E9849', textDecoration: 'none' }}>
           Ficha do contato →
         </Link>
+      </div>
+
+      {/* ── Card Agendamento ── */}
+      <div style={cardBase}>
+        <p style={overline}>{rotuloAgendamento}</p>
+        {lead.agendado_para ? (
+          <>
+            <p style={{ margin: 0, fontSize: 13.5, fontWeight: 800, color: '#25402C' }}>
+              {format(paraHorarioBR(new Date(lead.agendado_para)), "d MMM 'às' HH:mm", { locale: ptBR })}
+            </p>
+            <p style={{ margin: '3px 0 0', fontSize: 11, fontWeight: 700, color: '#9AA79C' }}>
+              {lead.compareceu === true ? 'Compareceu' : lead.compareceu === false ? 'Não compareceu' : 'Comparecimento não respondido'}
+            </p>
+          </>
+        ) : (
+          <p style={{ margin: 0, fontSize: 12, color: '#9AA79C' }}>Sem agendamento marcado.</p>
+        )}
+        <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+          <button onClick={onAgendar}
+            style={{ flex: 1, padding: 8, fontSize: 11.5, fontWeight: 800, color: '#3E9849', background: '#fff', border: '1px solid #A7E3C1', borderRadius: 12, cursor: 'pointer' }}>
+            {lead.agendado_para ? 'Reagendar' : 'Agendar'}
+          </button>
+          {lead.agendado_para && (
+            <button onClick={onCompareceu}
+              style={{ flex: 1, padding: 8, fontSize: 11.5, fontWeight: 800, color: '#71856F', background: '#fff', border: '1px solid #E9E5D8', borderRadius: 12, cursor: 'pointer' }}>
+              Compareceu?
+            </button>
+          )}
+        </div>
       </div>
 
       {/* ── Card Próxima Tarefa ── */}
@@ -2013,7 +2185,7 @@ function LeadContextView({ detail, conv, onOpen, onUnlink, onCreateQuote, onSche
           <button onClick={onSchedule}
             style={{ flex: 1, padding: 10, fontSize: 11.5, fontWeight: 800, color: '#71856F', background: '#fff', border: '1px solid #E9E5D8', borderRadius: 12, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
             <svg width="13" height="13" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
-            Agendar tarefa
+            Tarefa
           </button>
         </div>
         {onTransfer && (

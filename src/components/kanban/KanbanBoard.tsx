@@ -143,6 +143,12 @@ export default function KanbanBoard({ initialLeads, stages, onLeadClick, onAddLe
   function tratarErroAoMover(err: unknown, mov: Omit<MovimentoPendente, 'faltando'>) {
     const f = faltandoDoErro(err)
     if (f) { setPendente({ ...mov, faltando: f.faltando }); return }
+    const mensagem = (err as { message?: string })?.message ?? ''
+    // O funil exige o comparecimento antes do ganho (migração 157)
+    if (mensagem.includes('comparecimento')) {
+      alert('Este funil exige responder o comparecimento antes de marcar o negócio como ganho.')
+      return
+    }
     console.error('[kanban] erro ao mover lead:', err)
     alert('Não foi possível mover o lead. Tente de novo.')
   }

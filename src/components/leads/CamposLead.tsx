@@ -207,6 +207,11 @@ export function EditorCampo({ campo, entrada, onChange, autoFocus = true }: {
       )
     case 'data':
       return <input type="date" style={inputStyle} autoFocus={autoFocus} value={texto} onChange={e => onChange(e.target.value)} />
+    case 'data_hora':
+      // A entrada é a hora de Brasília ("aaaa-mm-ddTHH:mm"); a conversão para o
+      // instante ISO mora em valorDaEntrada (src/lib/campos.ts)
+      return <input type="datetime-local" style={inputStyle} autoFocus={autoFocus} value={texto}
+        onChange={e => onChange(e.target.value)} />
     case 'numero':
     case 'moeda':
       return <input type="text" inputMode="decimal" style={inputStyle} autoFocus={autoFocus} value={texto}

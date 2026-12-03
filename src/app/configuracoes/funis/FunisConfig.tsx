@@ -8,7 +8,7 @@ import {
   SortableContext, verticalListSortingStrategy, useSortable, arrayMove,
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import type { CampoLead, FunnelStage, FunnelWithStages, MotivoPerda, ResultadoEtapa } from '@/types/database'
+import type { CampoLead, FunnelConfig, FunnelStage, FunnelWithStages, MotivoPerda, ResultadoEtapa } from '@/types/database'
 import { alternarObrigatorio, opcoesObrigatorios, rotuloObrigatorio, type OpcaoObrigatorio } from '@/lib/obrigatorios'
 import {
   listFunnels, createFunnel, updateFunnel, deactivateFunnel, deleteFunnel,
@@ -16,6 +16,7 @@ import {
   createMotivoPerda, updateMotivoPerda, reorderMotivosPerda,
 } from '@/lib/funnels'
 import { getMotivosPerda } from '@/lib/leads'
+import { etapasDeAgendamento } from '@/lib/agendamento'
 
 const PRESET_COLORS = [
   '#94a3b8','#60a5fa','#a78bfa','#f472b6',
@@ -505,6 +506,13 @@ export default function FunisConfig({ initialFunnels, initialLeadCounts, totalPo
                 Resultado: o lead que entrar numa etapa de <b>ganho</b> vira negócio ganho (e cliente); numa de <b>perdido</b>, negócio perdido.
               </p>
 
+              <AgendamentoSection
+                key={selectedFunnel.id}
+                funnel={selectedFunnel}
+                onSaved={config => setFunnels(prev => prev.map(f => f.id === selectedFunnel.id ? { ...f, config } : f))}
+                onAviso={mostrarAviso}
+              />
+
               <MotivosPerdaSection key={selectedFunnel.id} funnelId={selectedFunnel.id} />
             </div>
           )}
@@ -924,6 +932,122 @@ function MotivosPerdaSection({ funnelId }: { funnelId: string }) {
         >
           + Adicionar
         </button>
+      </div>
+    </section>
+  )
+}
+
+// ── Agendamento (migração 157) ────────────────────────────────────────────────
+
+/**
+ * Como este funil agenda e acompanha o comparecimento. A data e hora do
+ * agendamento morem no negócio (colunas do banco); o que o gestor escolhe aqui
+ * é o nome que aparece, a etapa em que o negócio fica agendado e para onde
+ * volta quando o paciente não compareceu.
+ */
+function AgendamentoSection({ funnel, onSaved, onAviso }: {
+  funnel:   FunnelWithStages
+  onSaved:  (config: FunnelConfig) => void
+  onAviso:  (ok: boolean, texto: string) => void
+}) {
+  const [config,   setConfig]   = useState<FunnelConfig>(funnel.config ?? {})
+  const [salvando, setSalvando] = useState(false)
+
+  // Etapas de resultado (ganho/perdido) não recebem negócio agendado
+  const etapas = etapasDeAgendamento(funnel.stages)
+
+  async function salvar(novo: FunnelConfig) {
+    setSalvando(true)
+    try {
+      await updateFunnel(funnel.id, { config: novo })
+      setConfig(novo)
+      onSaved(novo)
+      onAviso(true, 'Salvo')
+    } catch (e: unknown) {
+      onAviso(false, (e as { message?: string })?.message ?? 'Não foi possível salvar a configuração.')
+    } finally {
+      setSalvando(false)
+    }
+  }
+
+  const campo = { width: '100%', fontSize: 13, border: '1px solid #EBE7DA', borderRadius: 10, padding: '9px 12px', outline: 'none', background: '#fff', boxSizing: 'border-box' as const }
+  const rotulo = { display: 'block', fontSize: 12, fontWeight: 700, color: '#25402C', marginBottom: 4 }
+
+  function etapaDe(id: string | undefined): string {
+    return id ?? ''
+  }
+
+  return (
+    <section style={{ marginTop: 28 }}>
+      <h3 style={{ fontSize: 14, fontWeight: 800, color: '#25402C', margin: 0 }}>Agendamento</h3>
+      <p style={{ fontSize: 12, color: '#9AA79C', margin: '2px 0 12px' }}>
+        Data e hora que o atendente marca no atendimento, a etapa em que o negócio fica agendado
+        e o que acontece quando o paciente não compareceu.
+      </p>
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 12, background: '#fff', border: '1px solid #F1EFE5', borderRadius: 12, padding: 14 }}>
+        <div>
+          <label style={rotulo} htmlFor="cfg-rotulo-agendamento">Nome que aparece</label>
+          <input
+            id="cfg-rotulo-agendamento" type="text" defaultValue={config.rotulo_agendamento ?? 'Agendado para'}
+            disabled={salvando}
+            onBlur={e => {
+              const rotulo = e.target.value.trim()
+              if (rotulo === (config.rotulo_agendamento ?? 'Agendado para')) return
+              void salvar({ ...config, rotulo_agendamento: rotulo })
+            }}
+            style={campo}
+          />
+        </div>
+
+        <div>
+          <label style={rotulo} htmlFor="cfg-etapa-agendamento">Etapa do negócio agendado</label>
+          <select
+            id="cfg-etapa-agendamento" value={etapaDe(config.etapa_agendamento)} disabled={salvando}
+            onChange={e => void salvar({ ...config, etapa_agendamento: e.target.value || undefined })}
+            style={campo}
+          >
+            <option value="">— Não mover o card —</option>
+            {etapas.map(s => <option key={s.id} value={s.id}>{s.nome}</option>)}
+          </select>
+        </div>
+
+        <div>
+          <label style={rotulo} htmlFor="cfg-etapa-retorno">Etapa quando o paciente não compareceu</label>
+          <select
+            id="cfg-etapa-retorno" value={etapaDe(config.etapa_retorno)} disabled={salvando}
+            onChange={e => void salvar({ ...config, etapa_retorno: e.target.value || undefined })}
+            style={campo}
+          >
+            <option value="">— Deixar onde está —</option>
+            {etapas.map(s => <option key={s.id} value={s.id}>{s.nome}</option>)}
+          </select>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <input
+            id="cfg-comparecimento" type="checkbox" checked={config.comparecimento_obrigatorio ?? false} disabled={salvando}
+            onChange={e => void salvar({ ...config, comparecimento_obrigatorio: e.target.checked })}
+          />
+          <label htmlFor="cfg-comparecimento" style={{ fontSize: 13, color: '#25402C' }}>
+            Comparecimento obrigatório (o ganho exige responder se o paciente compareceu)
+          </label>
+        </div>
+
+        <div>
+          <label style={rotulo} htmlFor="cfg-antecedencia">Lembrete (dias antes)</label>
+          <input
+            id="cfg-antecedencia" type="number" min={0} max={30} disabled={salvando}
+            value={config.antecedencia_dias ?? 1}
+            onChange={e => {
+              const n = Number(e.target.value)
+              setConfig({ ...config, antecedencia_dias: Number.isFinite(n) ? Math.min(Math.max(n, 0), 30) : 0 })
+            }}
+            onBlur={() => void salvar({ ...config, antecedencia_dias: config.antecedencia_dias ?? 1 })}
+            style={{ ...campo, width: 120 }}
+          />
+          <span style={{ fontSize: 12, color: '#9AA79C', marginLeft: 8 }}>1 = um dia antes do agendamento</span>
+        </div>
       </div>
     </section>
   )

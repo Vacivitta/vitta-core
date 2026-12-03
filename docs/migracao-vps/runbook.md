@@ -137,7 +137,7 @@ Resolvidas: `WHATSAPP_APP_ID`/`WHATSAPP_APP_SECRET` no Coolify (validados na Met
 - **Cada migração nova** (090 em diante): aplicar com `--single-transaction`, registrar a versão **como `supabase_admin`** (`INSERT ... (version, name) VALUES ('0NN', '<nome>') ON CONFLICT DO NOTHING`) e rodar `notify pgrst, 'reload schema'`. No Postgres 15.8 da produção, `postgres` não é superusuário e não grava no registro, de propósito (só lê, por ser membro de `pg_read_all_data`).
 - **Nunca usar a CLI do Supabase contra a produção** (`db push`, `migration repair`, `db reset`): ela tentaria aplicar 001–089.
 - **Papel:** migração com GRANT/REVOKE ou que substitui função `SECURITY DEFINER` roda como `supabase_admin`. Como `postgres`, o REVOKE não tem efeito e só gera aviso.
-- **Depois de qualquer restauração do backup (OBRIGATÓRIO): ordem pós-restore.** O restore recria as funções com o privilégio padrão (EXECUTE para `authenticated`; `anon` fechado pela 091) e sem os REVOKE das migrações; o teste de restauração de 29/10 mostrou isso nas 12 funções restritas da 118. Reaplicar, como `supabase_admin`, cada uma com `--single-transaction` (registrar versão não precisa: já estão no registro), **nesta ordem exata: 113, 115, 121, 123, 124, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 137, 138, 141, 143, 144, 145, 146, 148, 149, 150, 151, 152, 153, 154, 156, 118** — a mesma do CLAUDE.md, e o `tests/db/run.sh` simula o restore, aplica essa ordem e confere que privilégios e definições de toda função e view do `public` voltam ao estado de antes. Por quê:
+- **Depois de qualquer restauração do backup (OBRIGATÓRIO): ordem pós-restore.** O restore recria as funções com o privilégio padrão (EXECUTE para `authenticated`; `anon` fechado pela 091) e sem os REVOKE das migrações; o teste de restauração de 29/10 mostrou isso nas 12 funções restritas da 118. Reaplicar, como `supabase_admin`, cada uma com `--single-transaction` (registrar versão não precisa: já estão no registro), **nesta ordem exata: 113, 115, 121, 123, 124, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 137, 138, 141, 143, 144, 145, 146, 148, 149, 150, 151, 152, 153, 154, 156, 157, 118** — a mesma do CLAUDE.md, e o `tests/db/run.sh` simula o restore, aplica essa ordem e confere que privilégios e definições de toda função e view do `public` voltam ao estado de antes. Por quê:
   - **118 por último**: a guarda dela aborta se alguma `SECURITY DEFINER` estiver aberta para `authenticated` fora da lista dela, e depois do restore estão abertas as de 121–133 (`mesclar_leads`, `registrar_erro_app`, funções de `lead_tags`, `lead_anexos` e de tags por tipo). A 090 não serve mais (a guarda dela é anterior à `is_gestor()`).
   - **113 e 115** fecham de novo as funções de trigger `fn_guard_lead_unit_change` e `fn_guard_unit_tipo`; **123** e **124** fecham `reservar_destinatarios_campanha` e `registrar_erro_app`.
   - **121 → 126 → 127 → 128 → 129**: cada uma recria `mesclar_leads` inteira a partir da anterior; a 129 tem de ser a última delas (parar antes traz uma versão que perde o status, recusa toda mesclagem ou perde os campos do lead removido).
@@ -708,3 +708,30 @@ app filtram funis por ela, e a função do banco `abrir_negocio_da_mensagem` val
    recriaria as tabelas que a 156 apaga.
 
 Reversão: ver o cabeçalho da `156_remove_empresas_tickets.sql`.
+
+## Agendamento e comparecimento: migração 157 ([H])
+
+A Fatia 3 do diagnóstico. A 157 dá ao negócio duas colunas — `leads.agendado_para` (o instante do agendamento) e
+`leads.compareceu` (compareceu: sim/não) — e cria `funnels.config`, a configuração de agendamento do funil: o rótulo
+que o gestor quiser ver ("Agendado para", "Próxima dose"), a etapa que recebe o negócio agendado, se o comparecimento
+é obrigatório e quantos dias antes sai o lembrete. A migração também aceita o tipo novo `data_hora` em
+`campos_lead` (a `data` de hoje é só `YYYY-MM-DD`) e recria `campo_valor_valido` e a view `leads_kanban`.
+
+Regras que o banco garante: reagendar zera o comparecimento; a etapa de agendamento tem de ser uma etapa do próprio
+funil; só gestor muda a configuração do funil (a policy de `funnels` deixa qualquer membro da unidade atualizar a
+tabela, então a trava é no trigger).
+
+1. Depois da 156. Aplicar `157_agendamento.sql` como `supabase_admin`, com `--single-transaction`; registrar a
+   versão `157` e rodar `notify pgrst, 'reload schema'`.
+2. Ordem: **deploy do app depois**. O app novo lê `agendado_para`/`compareceu` e grava `funnels.config`; o app de
+   antes ignora as colunas, mas a view `leads_kanban` recriada já traz as duas — o app de antes faz `select *` na
+   view e segue funcionando.
+3. Não é destrutiva: só acrescenta coluna, cria índice e recria função e view. Bastam o backup do dia e a aprovação
+   padrão do Infra.
+4. Conferir depois: `select column_name from information_schema.columns where table_name = 'leads' and
+   column_name in ('agendado_para','compareceu');` → as duas; `select
+   has_function_privilege('anon', 'public.campo_valor_valido(text,jsonb,jsonb)', 'EXECUTE')` → `f`.
+5. Depois de um restore, reaplicar a 157 depois da 156 e antes da 118 (ordem pós-restore): ela recria
+   `campo_valor_valido` e `leads_kanban`, que estão na lista da 129 e da 151.
+
+Reversão: ver o cabeçalho da `157_agendamento.sql`.

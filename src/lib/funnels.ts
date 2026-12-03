@@ -53,11 +53,13 @@ export async function createFunnel(nome: string, descricao?: string): Promise<Fu
 
 export async function updateFunnel(
   id: string,
-  updates: Partial<Pick<Funnel, 'nome' | 'descricao' | 'ativo' | 'ordem'>>,
+  updates: Partial<Pick<Funnel, 'nome' | 'descricao' | 'ativo' | 'ordem' | 'config'>>,
 ): Promise<void> {
   const supabase = createClient()
-  const { error } = await supabase.from('funnels').update(updates).eq('id', id)
+  const { data, error } = await supabase.from('funnels').update(updates).eq('id', id).select('id')
   if (error) throw error
+  // Sem permissão (RLS) o update não dá erro: só não altera nenhuma linha
+  if (!data?.length) throw new Error('A alteração não foi gravada. Recarregue a página e tente de novo.')
 }
 
 // Desativa (soft-delete)

@@ -137,6 +137,26 @@ export interface Funnel {
   created_at:  string
   /** Migração 147: funil de negócio (leads) */
   objeto:      FunilObjeto
+  /** Migração 157: como este funil apresenta e aplica o agendamento */
+  config:      FunnelConfig
+}
+
+/**
+ * Configuração do funil (migração 157). Tudo é opcional: um funil sem
+ * configuração não agenda, e o app usa o padrão ("Agendado para", sem etapa de
+ * retorno, comparecimento não obrigatório, lembrete no dia anterior).
+ */
+export interface FunnelConfig {
+  /** Nome que aparece para o atendente: "Agendado para", "Próxima dose"... */
+  rotulo_agendamento?: string
+  /** Etapa em que o negócio fica quando é agendado */
+  etapa_agendamento?: string
+  /** Etapa para onde volta o negócio quando o paciente não compareceu */
+  etapa_retorno?: string
+  /** Comparecimento precisa ser respondido antes do ganho */
+  comparecimento_obrigatorio?: boolean
+  /** Quantos dias antes do agendamento o lembrete sai (1 = D-1) */
+  antecedencia_dias?: number
 }
 
 export type FunilObjeto = 'negocio'
@@ -174,13 +194,14 @@ export interface MotivoPerda {
 }
 
 export type TipoCampo =
-  | 'texto' | 'numero' | 'data' | 'selecao' | 'multipla' | 'sim_nao' | 'telefone' | 'email' | 'moeda'
+  | 'texto' | 'numero' | 'data' | 'data_hora' | 'selecao' | 'multipla' | 'sim_nao' | 'telefone' | 'email' | 'moeda'
 
-/** Valor gravado em leads.campos para cada tipo (data em ISO aaaa-mm-dd, moeda em reais). */
+/** Valor gravado em leads.campos para cada tipo (data em ISO aaaa-mm-dd, data_hora em instante ISO, moeda em reais). */
 export interface ValorPorTipo {
   texto:    string
   numero:   number
   data:     string
+  data_hora: string
   selecao:  string
   multipla: string[]
   sim_nao:  boolean
@@ -287,6 +308,10 @@ export interface Lead {
   wa_optin_at:     string | null
   wa_optout_at:    string | null
   campanha_id:     string | null
+  /** Agendamento (157): o instante do agendamento, em ISO. null = sem agendamento */
+  agendado_para:   string | null
+  /** Comparecimento (157): null = ainda não decidido, true = compareceu, false = faltou */
+  compareceu:      boolean | null
   /** Campos personalizados; a ficha lê da tabela (as views não trazem) */
   campos:          CamposDoLead
   stage_changed_at: string

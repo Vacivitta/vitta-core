@@ -109,3 +109,17 @@ test('campos da pessoa e do negócio: cada valor vai para o seu lado', async () 
   })
   assert.deepEqual(separarCampos(defs, {}), { negocio: {}, pessoa: {} })
 })
+
+test('data com hora: a ficha digita a hora de Brasília e o banco guarda o instante', () => {
+  const c = campo('data_hora')
+  // 14:00 em Brasília (dezembro, UTC-3) é 17:00 UTC
+  assert.deepEqual(valorDaEntrada(c, '2026-12-04T14:00'), { ok: true, valor: '2026-12-04T17:00:00.000Z' })
+  assert.deepEqual(valorDaEntrada(c, '2026-12-04T14:00:00'), { ok: true, valor: '2026-12-04T17:00:00.000Z' })
+  // um instante que já vem pronto passa direto
+  assert.deepEqual(valorDaEntrada(c, '2026-12-04T17:00:00.000Z'), { ok: true, valor: '2026-12-04T17:00:00.000Z' })
+  assert.equal(valorDaEntrada(c, '2026-12-04').ok, false)
+  assert.equal(valorDaEntrada(c, '04/12/2026 14:00').ok, false)
+  // mostrar e editar voltam para a hora de Brasília
+  assert.equal(formatarValor(c, '2026-12-04T17:00:00.000Z'), '04/12/2026 14:00')
+  assert.equal(entradaInicial(c, '2026-12-04T17:00:00.000Z'), '2026-12-04T14:00')
+})

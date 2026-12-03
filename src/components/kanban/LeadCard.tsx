@@ -170,8 +170,8 @@ export default function LeadCard({ lead, onClick, unread = 0, tags, onMarkUnread
         </div>
 
         {/* Value + Task date row */}
-        {(displayValue != null || lead.proxima_tarefa_data) && (
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 6 }}>
+        {(displayValue != null || lead.proxima_tarefa_data || lead.agendado_para) && (
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 6, gap: 4 }}>
             {displayValue != null ? (
               <span style={{
                 display: 'inline-flex', alignItems: 'center', gap: 3,
@@ -197,6 +197,21 @@ export default function LeadCard({ lead, onClick, unread = 0, tags, onMarkUnread
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
                 </svg>
                 {fmtTaskDate(lead.proxima_tarefa_data, now)}
+              </span>
+            )}
+            {lead.agendado_para && (
+              <span title={lead.compareceu === true ? 'Agendado — compareceu' : lead.compareceu === false ? 'Agendado — não compareceu' : 'Agendado'}
+                style={{
+                  display: 'inline-flex', alignItems: 'center', gap: 3,
+                  fontSize: 10, fontWeight: 700,
+                  padding: '1px 5px', borderRadius: 4,
+                  background: lead.compareceu === false ? '#FEE2E2' : '#E8F7EE',
+                  color: lead.compareceu === false ? '#DC2626' : '#1D9E75',
+                }}>
+                <svg width="9" height="9" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                </svg>
+                {fmtTaskDate(lead.agendado_para, now)}
               </span>
             )}
           </div>

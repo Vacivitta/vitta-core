@@ -264,6 +264,32 @@ export async function salvarValorNegociado(id: string, valor: number): Promise<v
   if (error) throw error
 }
 
+// ---- Agendamento (migração 157) ---------------------------------------------
+
+/**
+ * Agenda o negócio: grava o instante do agendamento e zera o comparecimento
+ * (quem marcou "compareceu" na visita anterior não vale para a nova data — o
+ * banco também zera, por trigger). O instante vem do inputBRParaISO, ou seja, a
+ * hora de Brasília já convertida.
+ */
+export async function agendarLead(id: string, instanteISO: string): Promise<void> {
+  const supabase = createClient()
+  const { error } = await supabase.from('leads')
+    .update({ agendado_para: instanteISO, compareceu: null })
+    .eq('id', id)
+  if (error) throw error
+}
+
+/**
+ * Responde o comparecimento: true = o paciente compareceu, false = faltou.
+ * Não mexe na etapa nem no status — quem chama decide o que fazer com isso.
+ */
+export async function marcarCompareceu(id: string, compareceu: boolean): Promise<void> {
+  const supabase = createClient()
+  const { error } = await supabase.from('leads').update({ compareceu }).eq('id', id)
+  if (error) throw error
+}
+
 export async function desarquivar(id: string): Promise<void> {
   const supabase = createClient()
   const { error } = await supabase.from('leads').update({ arquivado_em: null }).eq('id', id)

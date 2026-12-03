@@ -92,10 +92,10 @@ O código de 13–25/11 (migrações 143–153) é de outra frente ("Fase 3·2",
 ### Próximo passo
 **Fatia 3: agendamento e comparecimento** (detalhe abaixo), em branch nova a partir da `main` (a PR 64 já está mesclada), com migração 157.
 
-**Antes de abrir a Fatia 3**, três decisões que a revisão de 03/12 deixou em aberto e que valem fechar com quem decide:
-- A 157 é o próximo número livre (156 é a última escrita e já foi aplicada em produção).
-- Opção A × Opção B da data com hora (campo `data_hora` × colunas `agendado_para`/`compareceu`): a Opção B é a recomendada, mas é a que mexe no negócio e no funil — mais Migração, mais tela.
-- Os prazos da recompra (7 dias pós-venda, 30 dias para reabrir perda, X dias para "Sem retorno") ainda são proposta, não decisão.
+**Decisões que a revisão de 03/12 deixou em aberto — como ficaram:**
+- A 157 é o próximo número livre — **conferido**: a 156 é a última escrita e já foi aplicada em produção.
+- Data com hora (campo `data_hora` × colunas `agendado_para`/`compareceu`): **decidido em 03/12/2026** — colunas fixas na mecânica + `funnels.config` para a apresentação e as regras + tipo `data_hora` em `campos_lead` para as outras datas com hora de cada unidade. Detalhe em "Fatia 3".
+- Os prazos da recompra (7 dias pós-venda, 30 dias para reabrir perda, X dias para "Sem retorno") ainda são proposta, não decisão. **Atrasa a Fatia 4, não a Fatia 3.**
 
 ---
 
@@ -243,15 +243,25 @@ Ver "O que a Fatia 2 entregou" no topo. Migrações reais: 154 (histórico/event
 
 - **Pronto quando:** no Teste, um card parado X dias vai sozinho para Perdido "Sem retorno", e um contato arquivado como Fornecedor manda mensagem e não volta ao funil. (Validado no ambiente de teste.)
 
-### Fatia 3: agendamento e comparecimento (semanas 3 e 4) — PRÓXIMA
+### Fatia 3: agendamento e comparecimento (semanas 3 e 4) — implementada na branch `fatia-3-agendamento`
 
-- **Data com hora:**
-  - Opção A: novo tipo de campo `data_hora` em `campos_lead` (migração 157), com o componente em `components/leads/CamposLead`. O CHECK de `campos_lead.tipo` (129) hoje aceita `texto`, `numero`, `data`, `selecao`, `multipla`, `moeda` e `sim_nao` — `data` é só `YYYY-MM-DD`, sem hora, então `data_hora` é tipo novo no CHECK **e** na validação `campo_valor_valido` (129). A unidade Teste já tem um "Agendado para" do tipo `data`, que é o candidato natural a virar `data_hora`.
-  - Opção B (recomendada): colunas próprias no negócio, `agendado_para` e `compareceu`, porque o lembrete e as métricas leem essas colunas direto.
-- **Botão "Agendar" no chat:** pede data e hora, grava `agendado_para` e move o card para Agendado.
-- **Lista do dia do Atendente:** nova tela com "Responder agora", "Retornar hoje", "Confirmar amanhã" e "Compareceu?". Sim leva a Ganho pelo modal de desfecho (`GanhoModal`, Fatia 2); Não volta para "Aceito, a agendar".
-- **Lembrete D-1:** condição nova na automação por tempo, "agendado para amanhã", que envia um modelo (reusar `src/lib/automacoes/enviar-modelo.ts`).
+- **Data com hora (decidido em 03/12/2026):**
+  - **Mecânica em colunas fixas no negócio:** `leads.agendado_para timestamptz` e `leads.compareceu boolean` (migração 157). O lembrete D-1, a lista do dia e as métricas leem a coluna — com índice, faixa de data e fuso do Brasil, o que o `jsonb` dos campos não dá barato.
+  - **Apresentação e regras configuráveis por funil:** `funnels.config jsonb`, com o rótulo que o gestor quiser ver ("Agendado para", "Próxima dose"), a etapa que recebe o negócio agendado, a etapa de retorno quando o paciente não compareceu, se o comparecimento é obrigatório e a antecedência do lembrete.
+  - **E o tipo `data_hora` em `campos_lead` mesmo assim**, para as *outras* datas com hora de cada unidade — é a tarefa 2 do plano de implantação (Itu e Salto pedem "próxima dose" e "vacina de interesse"). `data_hora` é tipo novo no CHECK de `campos_lead.tipo` **e** na validação `campo_valor_valido` (129).
+  - O CHECK de `campos_lead.tipo` (129) aceita hoje **nove** tipos — `texto`, `numero`, `data`, `selecao`, `multipla`, `sim_nao`, `telefone`, `email` e `moeda`. Uma revisão anterior deste plano listava sete (esquecia `telefone` e `email`).
+- **Botão "Agendar" no chat:** o painel de contexto do negócio ganhou o cartão de agendamento (data e hora, comparecimento) e o botão "Agendar" (antes era "Agendar tarefa", que segue indo para a Agenda de tarefas). Grava `agendado_para` e move o card para a etapa de agendamento configurada no funil.
+- **Comparecimento:** "Compareceu?" no chat e na lista do dia. **Sim** abre o modal de desfecho (`GanhoModal`, Fatia 2) e leva o card a Ganho com o valor informado; **Não** devolve o card para a etapa de retorno do funil.
+- **Lista do dia do Atendente:** nova tela `/agendamentos` (menu "Agendamentos") com os retornos de hoje e de amanhã e as ações "Responder agora", "Retornar hoje", "Confirmar amanhã" e "Compareceu?".
+- **Lembrete D-1:** condição nova na automação por tempo, `agendado_amanha`, que envia um modelo (reusar `src/lib/automacoes/enviar-modelo.ts`). A antecedência vem da configuração do funil (padrão: um dia antes) e o dia é calculado no fuso da unidade (`units.fuso`), nunca no do servidor.
+- **Onde está:** migração `157_agendamento.sql`; regras puras em `src/lib/agendamento.ts` (com teste em `tests/agendamento.test.mjs`); tela de configuração em `src/app/configuracoes/funis/FunisConfig.tsx` (seção "Agendamento"); chat em `src/app/atendimento/AtendimentoClient.tsx`; lista do dia em `src/app/agendamentos/`.
 - **Pronto quando:** aceitar um orçamento, agendar pelo chat, receber o D-1 e marcar "Compareceu: Sim" leva o card a Ganho com o valor do orçamento, sem arrastar nada.
+
+**Falta na Fatia 3 (não bloqueia a virada, mas anota):**
+- O "comparecimento obrigatório" é gravado e mostrado, mas **ainda não é exigido no caminho do quadro** (soltar o card na etapa de ganho): lá, o ganho segue direto.
+- O card do quadro não mostra a data do agendamento (a view `leads_kanban` já traz as duas colunas; falta a faixa no card).
+- A lista do dia não tem paginação nem filtro por responsável (hoje são os agendamentos da unidade).
+- Validar na unidade Teste: agendar pelo chat, receber o D-1 (o ambiente de teste não tem modelo da Meta nem token — como na Fatia 2) e marcar comparecimento.
 
 ### Fatia 4: tipo de pessoa e recompra (semanas 4 e 5)
 

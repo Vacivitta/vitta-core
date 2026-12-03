@@ -1,11 +1,14 @@
 import type { CampoLead, CamposDoLead, ObjetoCampo, TipoCampo, ValorCampo, ValorTipado } from '@/types/database'
+import { inputBRParaISO, isoParaInputBR, partesBR } from './datas-br.ts'
 
 // Regras dos campos personalizados. A chave e a validade do valor repetem as
 // funções campo_chave_slug, campo_opcoes_validas e campo_valor_valido da
 // migração 129; tests/db/campos_casos.json é conferido contra as duas.
+// O tipo data_hora (157) guarda o instante em ISO; o input da ficha dá a hora
+// de Brasília ("aaaa-mm-ddTHH:mm") e a conversão mora aqui.
 
 export const TIPOS_CAMPO: readonly TipoCampo[] = [
-  'texto', 'numero', 'moeda', 'data', 'selecao', 'multipla', 'sim_nao', 'telefone', 'email',
+  'texto', 'numero', 'moeda', 'data', 'data_hora', 'selecao', 'multipla', 'sim_nao', 'telefone', 'email',
 ]
 
 export const TIPO_CAMPO_LABELS: Record<TipoCampo, string> = {
@@ -13,6 +16,7 @@ export const TIPO_CAMPO_LABELS: Record<TipoCampo, string> = {
   numero:   'Número',
   moeda:    'Valor (R$)',
   data:     'Data',
+  data_hora:'Data e hora',
   selecao:  'Lista (uma opção)',
   multipla: 'Lista (várias opções)',
   sim_nao:  'Sim / Não',
@@ -43,6 +47,7 @@ export function opcoesValidas(opcoes: unknown): opcoes is string[] {
 }
 
 const DATA_ISO = /^(19|2[01])\d{2}-\d{2}-\d{2}$/
+const DATA_HORA_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(\.\d{1,3})?(Z|[+-]\d{2}:\d{2})$/
 const TELEFONE = /^[0-9 ()+.-]+$/
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -51,6 +56,23 @@ function dataValida(s: string): boolean {
   const [ano, mes, dia] = s.split('-').map(Number)
   const d = new Date(Date.UTC(ano, mes - 1, dia))
   return d.getUTCFullYear() === ano && d.getUTCMonth() === mes - 1 && d.getUTCDate() === dia
+}
+
+/** Instante ISO com fuso — a mesma regra de campo_valor_valido (migração 157). */
+export function dataHoraValida(s: string): boolean {
+  if (!DATA_HORA_ISO.test(s)) return false
+  const t = Date.parse(s)
+  return Number.isFinite(t)
+}
+
+/** "aaaa-mm-ddTHH:mm" (Brasília) → instante ISO. O inverso é isoParaInputBR. */
+export function inputParaDataHora(valor: string): string {
+  return inputBRParaISO(valor)
+}
+
+/** Instante ISO → "aaaa-mm-ddTHH:mm" (Brasília), o que o input da ficha mostra. */
+export function dataHoraParaInput(valor: string): string {
+  return isoParaInputBR(valor)
 }
 
 function temDuasCasas(n: number): boolean {
@@ -66,6 +88,7 @@ export function valorValido(tipo: string, opcoes: unknown, valor: unknown): bool
     case 'moeda':    return typeof valor === 'number' && Number.isFinite(valor) && temDuasCasas(valor)
     case 'sim_nao':  return typeof valor === 'boolean'
     case 'data':     return typeof valor === 'string' && dataValida(valor)
+    case 'data_hora': return typeof valor === 'string' && dataHoraValida(valor)
     case 'selecao':  return typeof valor === 'string' && !!lista && lista.includes(valor)
     case 'multipla':
       return Array.isArray(valor) && valor.length > 0 && !!lista
@@ -119,6 +142,14 @@ export function valorDaEntrada(campo: CampoLead, entrada: EntradaCampo): Resulta
     case 'email':
       valor = texto?.toLowerCase()
       break
+    case 'data_hora': {
+      // A ficha manda a hora de Brasília ("aaaa-mm-ddTHH:mm"); o banco guarda o
+      // instante. Se já vier um instante ISO, ele passa direto. Data sem hora
+      // não é agendamento.
+      if (!texto || !texto.includes('T')) return { ok: false, erro: MENSAGEM_INVALIDO.data_hora }
+      valor = DATA_HORA_ISO.test(texto) ? texto : inputBRParaISO(texto)
+      break
+    }
     case 'texto':
     case 'telefone':
     case 'data':
@@ -140,6 +171,7 @@ const MENSAGEM_INVALIDO: Record<TipoCampo, string> = {
   numero:   'Digite um número',
   moeda:    'Digite um valor em reais',
   data:     'Data inválida',
+  data_hora:'Data e hora inválidas',
   selecao:  'Escolha uma das opções',
   multipla: 'Escolha entre as opções',
   sim_nao:  'Escolha Sim ou Não',
@@ -160,6 +192,7 @@ export function valorTipado(campo: CampoLead, valor: unknown): ValorTipado | nul
       return Array.isArray(valor) && valor.every(v => typeof v === 'string') ? { tipo: 'multipla', valor } : null
     case 'texto':
     case 'data':
+    case 'data_hora':
     case 'selecao':
     case 'telefone':
     case 'email':
@@ -169,6 +202,15 @@ export function valorTipado(campo: CampoLead, valor: unknown): ValorTipado | nul
 
 const BRL = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' })
 const NUMERO = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 6 })
+
+/** Instante ISO → "dd/mm/aaaa hh:mm" no horário de Brasília. */
+export function formatarDataHora(iso: string): string {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso
+  const p = partesBR(d)
+  const d2 = (n: number) => String(n).padStart(2, '0')
+  return `${d2(p.dia)}/${d2(p.mes)}/${p.ano} ${d2(p.hora)}:${d2(p.minuto)}`
+}
 
 /** Texto para exibir: moeda em R$, data dd/mm/aaaa, Sim/Não, lista separada por vírgula. */
 export function formatarValor(campo: CampoLead, valor: unknown): string {
@@ -181,6 +223,7 @@ export function formatarValor(campo: CampoLead, valor: unknown): string {
       const [ano, mes, dia] = v.valor.split('-')
       return dia && mes && ano ? `${dia}/${mes}/${ano}` : v.valor
     }
+    case 'data_hora': return formatarDataHora(v.valor)
     case 'sim_nao':  return v.valor ? 'Sim' : 'Não'
     case 'multipla': return v.valor.join(', ')
     case 'texto':
@@ -200,6 +243,7 @@ export function entradaInicial(campo: CampoLead, valor: unknown): EntradaCampo {
     case 'numero':   return String(v.valor).replace('.', ',')
     case 'sim_nao':  return v.valor
     case 'multipla': return v.valor
+    case 'data_hora': return isoParaInputBR(v.valor)
     default:         return v.valor
   }
 }

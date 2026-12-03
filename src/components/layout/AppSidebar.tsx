@@ -163,6 +163,7 @@ const NAV_ITEMS: NavItem[] = [
   { href: '/funil',        label: 'Funil',        icon: <IcoFunil /> },
   { href: '/atendimento',  label: 'Atendimento',  icon: <IcoAtendimento /> },
   { href: '/agenda',       label: 'Agenda',       icon: <IcoAgenda /> },
+  { href: '/agendamentos',  label: 'Agendamentos', icon: <IcoAgenda /> },
   { href: '/clientes',     label: 'Clientes',     icon: <IcoClientes /> },
   { href: '/produtos',     label: 'Catálogo',     icon: <IcoCatalogo /> },
   { href: '/orcamento',    label: 'Orçamentos',   icon: <IcoOrcamento /> },

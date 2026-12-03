@@ -88,6 +88,8 @@ export default function QuickLeadForm({
         observacoes_cli: null,
         wa_optin_at:     null,
         wa_optout_at:    null,
+        agendado_para:   null,
+        compareceu:      null,
         campanha_id:     null,
       })
       onCreated(lead, openFull)

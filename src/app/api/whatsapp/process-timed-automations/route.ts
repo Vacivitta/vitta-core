@@ -26,6 +26,9 @@ import {
 import { moverLeadDeEtapa } from '@/lib/automacoes/mover-etapa'
 import { perderLeadPorAutomacao } from '@/lib/automacoes/perder-lead'
 import { enviarModeloParaConversa } from '@/lib/automacoes/enviar-modelo'
+import { antecedenciaDoFunil, faixaDoDia } from '@/lib/agendamento'
+import { FUSO_BR } from '@/lib/datas-br'
+import type { FunnelConfig } from '@/types/database'
 
 const MAX_TENTATIVAS_SEM_SUCESSO_24H = 3
 export const maxDuration = 60
@@ -53,7 +56,7 @@ type Acao =
 interface Conversa { id: string; wa_phone: string | null; lead_id: string | null; unit_id: string; conexao_id: string | null }
 interface Alvo { leadId: string | null; conversationId: string | null }
 
-const CONDICOES = new Set(['no_patient_reply', 'lead_stuck_stage', 'no_agent_reply', 'lead_no_task'])
+const CONDICOES = new Set(['no_patient_reply', 'lead_stuck_stage', 'no_agent_reply', 'lead_no_task', 'agendado_amanha'])
 
 function adminClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL
@@ -118,6 +121,8 @@ async function processAutomation(admin: Admin, auto: TimedAutomation): Promise<n
       return processNoAgentReply(admin, auto, acao, cutoff)
     case 'lead_no_task':
       return processLeadNoTask(admin, auto, acao)
+    case 'agendado_amanha':
+      return processAgendadoAmanha(admin, auto, acao)
     default:
       return 0
   }
@@ -237,6 +242,56 @@ async function processLeadNoTask(admin: Admin, auto: TimedAutomation, acao: Acao
   if (leadsWithout.length === 0) return 0
 
   return executeForLeads(admin, auto, acao, leadsWithout)
+}
+
+/**
+ * Lembrete antes do agendamento (Fatia 3): os negócios com agendamento no dia
+ * de amanhã — na antecedência que o funil configurou — recebem o modelo.
+ * Quem já respondeu o comparecimento fica de fora: o paciente já foi.
+ */
+async function processAgendadoAmanha(admin: Admin, auto: TimedAutomation, acao: Acao) {
+  const fuso = await fusoDaUnidade(admin, auto.unit_id)
+  const antecedencia = await antecedenciaDaRegra(admin, auto)
+  const { inicio, fim } = faixaDoDia(fuso, antecedencia)
+
+  let query = admin
+    .from('leads')
+    .select('id, unit_id')
+    .eq('unit_id', auto.unit_id)
+    .gte('agendado_para', inicio.toISOString())
+    .lt('agendado_para', fim.toISOString())
+    .eq('status', 'aberto')
+    .eq('arquivado', false)
+    .is('compareceu', null)
+    .limit(50)
+
+  if (auto.filter_stage_id) query = query.eq('stage_id', auto.filter_stage_id)
+  if (auto.filter_funnel_id) {
+    const { data: stageIds } = await admin.from('funnel_stages').select('id').eq('funnel_id', auto.filter_funnel_id)
+    if (stageIds && stageIds.length > 0) query = query.in('stage_id', stageIds.map(s => s.id))
+  }
+
+  const { data: leads, error } = await query
+  if (error) {
+    console.error(`[timed-auto] agendado_amanha: erro ao buscar agendamentos automation=${auto.id}:`, error.message)
+    return 0
+  }
+  if (!leads || leads.length === 0) return 0
+
+  return executeForLeads(admin, auto, acao, leads)
+}
+
+/** Fuso da unidade (migração 141); Brasília quando a unidade não tem um. */
+async function fusoDaUnidade(admin: Admin, unitId: string): Promise<string> {
+  const { data } = await admin.from('units').select('fuso').eq('id', unitId).maybeSingle<{ fuso: string | null }>()
+  return data?.fuso || FUSO_BR
+}
+
+/** Quantos dias antes a regra avisa: o que o funil configurou (1 = D-1). */
+async function antecedenciaDaRegra(admin: Admin, auto: TimedAutomation): Promise<number> {
+  if (!auto.filter_funnel_id) return 1
+  const { data } = await admin.from('funnels').select('config').eq('id', auto.filter_funnel_id).maybeSingle()
+  return antecedenciaDoFunil(data?.config as FunnelConfig | null | undefined)
 }
 
 /** Tira as conversas de leads arquivados (spam, engano...; migração 132). Em erro, não age em nenhuma. */
