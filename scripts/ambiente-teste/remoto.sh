@@ -95,7 +95,16 @@ migrar() {
 criar_usuario() {
   local email="$1" nome="$2" resposta
   resposta=$(psql_como supabase_admin -tAc "select id from auth.users where email = '$email'")
-  if [[ -n "$resposta" ]]; then echo "$resposta"; return; fi
+  if [[ -n "$resposta" ]]; then
+    # A conta já existe: a senha do .env é a verdade, então ela volta a tê-la.
+    # Sem isso, um .env regerado depois da criação deixa a senha do ambiente
+    # (e do README) sem funcionar, e o login falha sem explicar por quê.
+    curl -sS -X PUT "http://127.0.0.1:54321/auth/v1/admin/users/$resposta" \
+      -H "Authorization: Bearer $SERVICE_ROLE_KEY" -H "apikey: $SERVICE_ROLE_KEY" -H 'Content-Type: application/json' \
+      -d "$(jq -n --arg p "$SENHA_USUARIOS" '{password: $p, email_confirm: true}')" >/dev/null \
+      || falhar "ajustar a senha de $email"
+    echo "$resposta"; return
+  fi
   resposta=$(curl -sS -X POST http://127.0.0.1:54321/auth/v1/admin/users \
     -H "Authorization: Bearer $SERVICE_ROLE_KEY" -H "apikey: $SERVICE_ROLE_KEY" -H 'Content-Type: application/json' \
     -d "$(jq -n --arg e "$email" --arg p "$SENHA_USUARIOS" --arg n "$nome" \
@@ -105,15 +114,15 @@ criar_usuario() {
 
 semear() {
   [[ -n "${SEM_SEMENTE:-}" ]] && return
-  if [[ "$(psql_como supabase_admin -tAc "select count(*) from public.tenants where id = '00000000-0000-4000-9000-0000000000f0'")" != 0 ]]; then
-    echo "ok  dados de teste já existem"
-    return
-  fi
   local multi itu gestor admin
   multi=$(criar_usuario multi@teste.invalid 'Ana Duas Unidades')
   itu=$(criar_usuario itu@teste.invalid 'Bia Só Itu')
   gestor=$(criar_usuario gestor@teste.invalid 'Caio Gestor Itu')
   admin=$(criar_usuario admin@teste.invalid 'Dora Admin Marca')
+  if [[ "$(psql_como supabase_admin -tAc "select count(*) from public.tenants where id = '00000000-0000-4000-9000-0000000000f0'")" != 0 ]]; then
+    echo "ok  dados de teste já existem (senhas conferidas)"
+    return
+  fi
   psql_como supabase_admin --single-transaction \
     -v multi="$multi" -v itu="$itu" -v gestor="$gestor" -v admin="$admin" < semente.sql || falhar "semente.sql"
   echo "ok  dados de teste criados"

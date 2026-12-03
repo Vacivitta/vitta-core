@@ -44,6 +44,8 @@ AMBIENTE_TESTE_PORTA=54399 npm run dev:teste
 
 Depois, abra http://localhost:3001 e entre com um dos usuários abaixo. A senha
 (a mesma para todos) está em `AMBIENTE_TESTE_SENHA`, no `.env.ambiente-teste.local`.
+O `subir.sh` confere essa senha nas contas a cada execução: se o `.env` for
+regerado, a senha documentada volta a valer.
 
 | Usuário | Perfil | Unidades |
 |---|---|---|
