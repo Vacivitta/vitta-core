@@ -26,6 +26,8 @@ Todas as PRs desta fase foram mescladas em 03/12/2026, na ordem 62 → 63 → 64
 
 A 66 foi a única empilhada: a base dela era `fatia-2-desfechos`, e ela **continha** os três commits da 64 (`6e3788c`, `19f9ffd`, `79fac1f`). Antes de mesclar, a branch foi rebased sobre a `main` já com a 64 e a base da PR foi retargetada para `main` — a diferença de conteúdo ficou idêntica à original (só a base mudou), com 172 testes do app e os 38 de banco passando.
 
+**Em curso (03/12/2026):** a **Fatia 3** (agendamento e comparecimento) está na branch `fatia-3-agendamento`, com a migração 157, a tela `/agendamentos` e a condição "Agendado para amanhã" da regra por tempo. Detalhe em "Fatia 3".
+
 ### Banco: migrações aplicadas em produção (03/12/2026)
 
 As três foram aplicadas na VPS como `supabase_admin`, com `--single-transaction`, backup do dia confirmado e aprovação. Depois de cada uma: registrar a versão em `supabase_migrations.schema_migrations` e rodar `notify pgrst, 'reload schema'`.
