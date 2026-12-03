@@ -8,6 +8,7 @@ import type { WaTemplate, WaTemplateFolder, WaQuickReply, InputMode } from './wa
 import type { Profile } from '@/types/database'
 import { displayName } from '@/types/database'
 import { erroTamanhoMidia } from '@/lib/whatsapp/midia'
+import { inputBRParaISO } from '@/lib/datas-br'
 
 const EmojiPicker = dynamic(() => import('@emoji-mart/react'), { ssr: false })
 
@@ -800,8 +801,8 @@ export default function ChatInput({
             {scheduleMode ? (
               <button onClick={() => {
                   if (!scheduleFor) return
-                  if (scheduleTemplate) { onScheduleTemplate(scheduleTemplate, new Date(scheduleFor).toISOString()) }
-                  else { if (!value.trim()) return; onScheduleSend(value.trim(), new Date(scheduleFor).toISOString()) }
+                  if (scheduleTemplate) { onScheduleTemplate(scheduleTemplate, inputBRParaISO(scheduleFor)) }
+                  else { if (!value.trim()) return; onScheduleSend(value.trim(), inputBRParaISO(scheduleFor)) }
                   setScheduleMode(false); setScheduleFor(''); setScheduleTemplate(null)
                 }}
                 disabled={!scheduleFor || (!value.trim() && !scheduleTemplate)}

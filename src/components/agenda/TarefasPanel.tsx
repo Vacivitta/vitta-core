@@ -4,6 +4,7 @@ import { useState, useMemo, useEffect, useRef, useCallback } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { format, isPast, differenceInMinutes, parseISO } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
+import { paraHorarioBR } from '@/lib/datas-br'
 import { displayName } from '@/types/database'
 import type { Profile, LeadTask } from '@/types/database'
 import Drawer from '@/components/ui/Drawer'
@@ -345,7 +346,7 @@ export default function TarefasPanel({ open, onClose, profiles, currentUser }: P
                             <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                               <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
                             </svg>
-                            {format(parseISO(task.data_limite), "d 'de' MMM 'às' HH:mm", { locale: ptBR })}
+                            {format(paraHorarioBR(parseISO(task.data_limite)), "d 'de' MMM 'às' HH:mm", { locale: ptBR })}
                           </span>
                         )}
 

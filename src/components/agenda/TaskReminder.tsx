@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { format, parseISO } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
+import { paraHorarioBR } from '@/lib/datas-br'
 import { createClient } from '@/lib/supabase/client'
 import type { LeadTask } from '@/types/database'
 
@@ -117,7 +118,7 @@ export default function TaskReminder() {
               )}
               {task.data_limite && (
                 <p className="text-xs text-amber-600 font-medium mt-0.5">
-                  {format(parseISO(task.data_limite), "HH:mm · d 'de' MMM", { locale: ptBR })}
+                  {format(paraHorarioBR(parseISO(task.data_limite)), "HH:mm · d 'de' MMM", { locale: ptBR })}
                 </p>
               )}
             </div>

@@ -23,6 +23,7 @@ import { createClient } from '@/lib/supabase/client'
 import { updateLead, marcarGanho, marcarPerdido, reabrir, arquivar, desarquivar } from '@/lib/leads'
 import { motivoArquivamento, rotuloMotivoPerda } from '@/lib/status-lead'
 import { primeiraLetra } from '@/lib/texto'
+import { inputBRParaISO, paraHorarioBR } from '@/lib/datas-br'
 import NovoOrcamentoRapido from '@/components/orcamento/NovoOrcamentoRapido'
 import { useRolagemNoFim } from '@/components/whatsapp/useRolagemNoFim'
 import EnviarOrcamentoDialog from '@/components/orcamento/EnviarOrcamentoDialog'
@@ -764,7 +765,7 @@ function LeadDrawer({
   async function handleAddTask() {
     if (!newTask.titulo.trim()) return
     const { data } = await supabase.from('lead_tasks')
-      .insert({ lead_id: lead.id, titulo: newTask.titulo.trim(), responsavel_id: newTask.responsavel_id || currentUser.id, data_limite: newTask.data_limite || null })
+      .insert({ lead_id: lead.id, titulo: newTask.titulo.trim(), responsavel_id: newTask.responsavel_id || currentUser.id, data_limite: newTask.data_limite ? inputBRParaISO(newTask.data_limite) : null })
       .select('*, responsavel:profiles(*)').single()
     if (data) { setTasks(prev => [data as LeadTask, ...prev]); setNewTask({ titulo: '', data_limite: '', responsavel_id: currentUser.id }) }
   }
@@ -1881,7 +1882,7 @@ function LeadDrawer({
                             {task.data_limite && (
                               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '12px', fontWeight: overdue ? 700 : 400, color: overdue ? '#C05B3A' : '#9AA79C' }}>
                                 {overdue && <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M10.3 3.9L1.8 18a2 2 0 001.7 3h17a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0zM12 9v4M12 17h.01"/></svg>}
-                                {format(new Date(task.data_limite), "d MMM 'às' HH:mm", { locale: ptBR })}
+                                {format(paraHorarioBR(new Date(task.data_limite)), "d MMM 'às' HH:mm", { locale: ptBR })}
                               </span>
                             )}
                             {task.responsavel && <span style={{ fontSize: '12px', color: '#9AA79C' }}>{task.responsavel.full_name}</span>}
