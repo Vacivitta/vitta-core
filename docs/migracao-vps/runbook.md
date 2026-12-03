@@ -669,16 +669,30 @@ Arquivar e desarquivar passam a ficar em `lead_eventos` (aba Histórico do negó
 
 Reversão: ver o cabeçalho da `154_eventos_do_negocio.sql`.
 
+## Novas ações nas automações: migração 155 ([H])
+
+`wa_timed_automations.motivo_perda_id` dá à regra por tempo a ação "Marcar perdido" (ex.: 7 dias sem resposta →
+perdido como "Sem retorno"): a coluna guarda o motivo escolhido, e os motivos são por funil — o app troca pelo
+mesmo nome do funil do negócio (`src/lib/automacoes/perder-lead.ts`). `quote_automations.template_id` deixa a regra
+de orçamento enviar um modelo da Meta para a conversa do contato (só nos eventos que passam pelo app: criado,
+enviado, aceito, recusado; o expirado roda no banco, pela 138, e ignora a coluna).
+
+1. Aplicar `155_acoes_automacao.sql` como `supabase_admin`, com `--single-transaction`; registrar a versão `155`
+   e rodar `notify pgrst, 'reload schema'`. Pode ir antes do deploy (o app de antes ignora as colunas).
+2. Não entra na ordem pós-restore: não recria função nem muda privilégio, e o dump do restore já traz as colunas.
+
+Reversão: ver o cabeçalho da `155_acoes_automacao.sql`.
+
 ## Remoção de empresas e tickets: migração 156 ([H])
 
 O módulo Empresas e Tickets saiu do produto (decisão de 02/12/2026). A 156 apaga do banco o que a 147 criou: as
 tabelas `empresas`, `empresa_vinculos` e `tickets`; as colunas `wa_conversations.empresa_id` e
 `notifications.ticket_id`; as funções `fn_empresa_vinculo_unidade`, `fn_conversa_empresa`, `fn_ticket_consistente`,
 `fn_ticket_notifica`, `fn_funil_objeto_fixo` e `fn_lead_funil_negocio`; e o funil de ticket que sobrou (com as etapas e
-os motivos de perda dele, em cascata). `funnels.objeto` passa a aceitar só `negocio` (a coluna fica: 12 lugares do
-app e funções do banco filtram por ela). `unidade_modulos` fica com os quatro módulos que restam (orçamentos,
-catálogo, campanhas e QR Code). `mesclar_leads` é recriada sem empresas e tickets — sem isto, toda mesclagem de
-lead passaria a recusar.
+os motivos de perda dele, em cascata). `funnels.objeto` passa a aceitar só `negocio` (a coluna fica: 17 lugares do
+app filtram funis por ela, e a função do banco `abrir_negocio_da_mensagem` valida a etapa contra ela).
+`unidade_modulos` fica com os quatro módulos que restam (orçamentos, catálogo, campanhas e QR Code).
+`mesclar_leads` é recriada sem empresas e tickets — sem isto, toda mesclagem de lead passaria a recusar.
 
 1. Depois da 154 e da 155 (a 154 recria `mesclar_leads`; a 156 recria de novo, sem empresas e tickets). Aplicar
    `156_remove_empresas_tickets.sql` como `supabase_admin`, com `--single-transaction`; registrar a versão `156` e
