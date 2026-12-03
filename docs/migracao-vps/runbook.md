@@ -488,8 +488,8 @@ Reversão: ver o cabeçalho da `142_security_definer_search_path.sql`.
 A conversa passa a pertencer a uma conexão (`conexoes`: oficial ou QR Code), e não ao número da unidade. Uma
 conexão oficial por `wa_config` (trigger mantém número e ativo em dia); unidade com conversa e sem `wa_config` ganha
 uma oficial desconectada. `wa_conversations.conexao_id` NOT NULL, preenchida com a oficial da unidade quando vem vazia.
-Conversa de conexão pessoal (QR Code da CS, ADR 0007) só para a dona e o admin da marca, com mensagens, notas e
-agendadas.
+Conversa de conexão pessoal (QR Code da CS, [ADR 0007](../adr/0007-conversas-de-conexao-pessoal.md)) só para a dona e o
+admin da marca, com mensagens, notas e agendadas.
 
 1. Aplicar `143_conexoes.sql` como `supabase_admin`, com `--single-transaction`; registrar a versão `143` e rodar
    `notify pgrst, 'reload schema'`. Conferir: `SELECT count(*) FROM public.wa_conversations WHERE conexao_id IS NULL;`
@@ -556,7 +556,7 @@ vínculos e tickets.
 Reversão: ver os cabeçalhos da `146_modulos.sql` e da `147_empresas_tickets.sql`.
 
 ## Contatos, etapa 5a: migração 148 ([H])
-`contatos` (a pessoa) ao lado de `leads` (o negócio, ADR 0001). Backfill 1:1 com o mesmo id (`leads.contato_id = leads.id`);
+`contatos` (a pessoa) ao lado de `leads` (o negócio, [ADR 0001](../adr/0001-contato-e-negocio-separados.md)). Backfill 1:1 com o mesmo id (`leads.contato_id = leads.id`);
 dependentes (`lead_contacts`) viram contatos com `responsavel_id`; `wa_conversations.contato_id` vem do lead. Enquanto o app
 grava a pessoa no lead, triggers SECURITY DEFINER espelham no contato (lead novo, alteração, transferência, lead apagado ou
 mesclado, dependentes, conversa).
