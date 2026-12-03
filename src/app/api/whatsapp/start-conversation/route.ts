@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient }             from '@supabase/supabase-js'
 import { createClient as createServerClient } from '@/lib/supabase/server'
 import { conexaoOficialDaUnidade, getCredenciaisDaConexao } from '@/lib/whatsapp/credentials'
-import { runWaAutomation }          from '@/lib/whatsapp/automation'
 import { canAccessUnit }            from '@/lib/auth/access'
 import { buscarConversaPorTelefone, buscarLeadPorTelefone } from '@/lib/whatsapp/telefone'
 import { formatarTelefone, normalizarTelefone } from '@/lib/telefone'
@@ -175,12 +174,8 @@ export async function POST(req: NextRequest) {
     status:                 'open',
   }).eq('id', conv.id)
 
-  // 4b. Automação de mensagem enviada (ex.: mover lead para Em atendimento)
-  try {
-    await runWaAutomation(supabase, 'outbound_message', unit_id, conv.id)
-  } catch (e) {
-    console.error('[start-conv] runWaAutomation outbound falhou:', e)
-  }
+  // 4b. Sem a automação "atendente respondeu": abrir conversa é sempre um
+  // template, e template disparado não é resposta ao paciente (diagnóstico 27/11)
 
   // 5. Registra optin no lead vinculado ao telefone (se solicitado)
   if (register_optin) {

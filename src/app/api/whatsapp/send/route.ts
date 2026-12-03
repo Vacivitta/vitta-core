@@ -157,8 +157,9 @@ export async function POST(req: NextRequest) {
     .update(convUpdate)
     .eq('id', conversation_id)
 
-  // Executa automação de atendimento (ex: mover lead quando atendente responde)
-  await runWaAutomation(supabase, 'outbound_message', conv.unit_id, conversation_id)
+  // Automação "atendente respondeu" (ex.: mover para Em atendimento): só para
+  // mensagem digitada. Template disparado não é resposta ao paciente.
+  if (type === 'text') await runWaAutomation(supabase, 'outbound_message', conv.unit_id, conversation_id)
 
   return NextResponse.json({ success: true, message_id: waMessageId, db_id: msg?.id ?? null })
 }

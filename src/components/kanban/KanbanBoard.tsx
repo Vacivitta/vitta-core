@@ -14,7 +14,7 @@ import {
 } from '@dnd-kit/core'
 import { arrayMove } from '@dnd-kit/sortable'
 import type { LeadKanban, FunnelStage } from '@/types/database'
-import { marcarPerdido, moveLeadStage, reorderLeads } from '@/lib/leads'
+import { arquivar, marcarPerdido, moveLeadStage, reorderLeads, salvarValorNegociado } from '@/lib/leads'
 import KanbanColumn from './KanbanColumn'
 import LeadCard from './LeadCard'
 import { useNow } from './useNow'
@@ -23,6 +23,7 @@ import { sortKanbanLeads, DEFAULT_KANBAN_SORT, type KanbanSortMode, type KanbanS
 import { faltandoDoErro } from '@/lib/obrigatorios'
 import PreencherObrigatorios, { type Preenchido } from '@/components/leads/PreencherObrigatorios'
 import MotivoPerdaModal from '@/components/leads/MotivoPerdaModal'
+import GanhoModal from '@/components/leads/GanhoModal'
 
 /** Movimento barrado por campos obrigatórios da etapa (migração 130); lead com a etapa de origem. */
 interface MovimentoPendente {
@@ -32,10 +33,14 @@ interface MovimentoPendente {
   faltando: string[]
 }
 
-/** Card solto numa etapa de perda, esperando o motivo; lead com a etapa de origem. */
+/** Card solto numa etapa de perda (espera o motivo) ou de ganho (espera o valor); lead com a etapa de origem. */
 interface PerdaPendente {
   lead:    LeadKanban
   destino: FunnelStage
+}
+
+interface GanhoPendente extends PerdaPendente {
+  ordem: number
 }
 
 interface Props {
@@ -53,6 +58,8 @@ interface Props {
   agoraServidor?: number
   /** Etapas cujo alerta conta o cliente sem resposta, e não o tempo na etapa */
   etapasAtendimento?: string[]
+  /** Card arquivado pelo quadro ("Não era negócio"): o pai recarrega a lista e o contador */
+  onArquivado?: () => void
 }
 
 /** Agrupa os leads por etapa, já na ordem exibida em cada coluna. */
@@ -76,24 +83,30 @@ function groupByStage(
  * do mouse e era encaixado pela ordenação (não sob o ponteiro), o que fazia o
  * quadro pular e o card ir e voltar entre colunas.
  */
-export default function KanbanBoard({ initialLeads, stages, onLeadClick, onAddLead, unreadByLead = {}, lastMsgByLead = {}, lastDirByLead = {}, tagsByLead = {}, onMarkUnread, sortMode = DEFAULT_KANBAN_SORT, agoraServidor, etapasAtendimento = [] }: Props) {
+export default function KanbanBoard({ initialLeads, stages, onLeadClick, onAddLead, unreadByLead = {}, lastMsgByLead = {}, lastDirByLead = {}, tagsByLead = {}, onMarkUnread, sortMode = DEFAULT_KANBAN_SORT, agoraServidor, etapasAtendimento = [], onArquivado }: Props) {
   const [leads, setLeads] = useState<LeadKanban[]>(initialLeads)
   const [activeId, setActiveId] = useState<string | null>(null)
   const [overStageId, setOverStageId] = useState<string | null>(null)
   const [pendente, setPendente] = useState<MovimentoPendente | null>(null)
   const [perdaPendente, setPerdaPendente] = useState<PerdaPendente | null>(null)
+  const [ganhoPendente, setGanhoPendente] = useState<GanhoPendente | null>(null)
   const now = useNow(60_000, agoraServidor)
   // Movimentos ainda não gravados no banco: sobrepostos a qualquer recarga que
   // chegue antes da gravação, para o card não voltar à coluna antiga
   const gravandoRef = useRef(new Map<string, LeadKanban>())
+  // Arquivados pelo quadro: fora da tela até a lista do pai chegar sem eles
+  const arquivadosRef = useRef(new Set<string>())
 
   // Sincroniza com os leads do funil (Realtime/filtros), exceto durante um arraste
   // ou com o motivo da perda aberto. Ao terminar, aplica o que chegou nesse meio tempo.
   useEffect(() => {
-    if (activeId !== null || perdaPendente !== null) return
+    if (activeId !== null || perdaPendente !== null || ganhoPendente !== null) return
     const gravando = gravandoRef.current
-    setLeads(gravando.size ? initialLeads.map(l => gravando.get(l.id) ?? l) : initialLeads)
-  }, [initialLeads, activeId, perdaPendente])
+    const arquivados = arquivadosRef.current
+    for (const id of arquivados) if (!initialLeads.some(l => l.id === id)) arquivados.delete(id)
+    const base = arquivados.size ? initialLeads.filter(l => !arquivados.has(l.id)) : initialLeads
+    setLeads(gravando.size ? base.map(l => gravando.get(l.id) ?? l) : base)
+  }, [initialLeads, activeId, perdaPendente, ganhoPendente])
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 8 } })
@@ -168,6 +181,12 @@ export default function KanbanBoard({ initialLeads, stages, onLeadClick, onAddLe
         setActiveId(null)
         return
       }
+      // Ganhar pelo kanban confirma o valor fechado
+      if (destino.resultado === 'ganho' && lead.status !== 'ganho') {
+        setGanhoPendente({ lead, destino, ordem })
+        setActiveId(null)
+        return
+      }
       setActiveId(null)
       await mover(lead, destino, ordem)
       return
@@ -196,6 +215,22 @@ export default function KanbanBoard({ initialLeads, stages, onLeadClick, onAddLe
     const perdido = { ...leadNaEtapa(p.lead, p.destino, new Date().toISOString()), status: 'perdido' as const }
     setLeads(prev => prev.map(l => l.id === p.lead.id ? perdido : l))
     setPerdaPendente(null)
+  }
+
+  /** "Não era negócio": arquiva (sai do quadro) em vez de perder. */
+  async function arquivarEmVezDePerder(p: PerdaPendente, texto: string) {
+    await arquivar(p.lead.id, texto)
+    arquivadosRef.current.add(p.lead.id)
+    setLeads(prev => prev.filter(l => l.id !== p.lead.id))
+    setPerdaPendente(null)
+    onArquivado?.()
+  }
+
+  async function ganharDepoisDoValor(p: GanhoPendente, valor: number | null) {
+    if (valor !== null && valor !== p.lead.valor_negociado) await salvarValorNegociado(p.lead.id, valor)
+    setGanhoPendente(null)
+    // A etapa de ganho muda o status no banco (fn_lead_status); aqui só adianta na tela
+    await mover({ ...p.lead, valor_negociado: valor ?? p.lead.valor_negociado, status: 'ganho' }, p.destino, p.ordem)
   }
 
   async function moverDepoisDePreencher(p: MovimentoPendente, valores: Preenchido) {
@@ -261,6 +296,17 @@ export default function KanbanBoard({ initialLeads, stages, onLeadClick, onAddLe
           descricao={`${perdaPendente.lead.nome} vai para a etapa "${perdaPendente.destino.nome}". Se mandar mensagem, o negócio reabre.`}
           onCancelar={() => setPerdaPendente(null)}
           onConfirmar={(motivoId, detalhe) => perderDepoisDoMotivo(perdaPendente, motivoId, detalhe)}
+          onArquivar={texto => arquivarEmVezDePerder(perdaPendente, texto)}
+        />
+      )}
+
+      {ganhoPendente && (
+        <GanhoModal
+          key={ganhoPendente.lead.id + ganhoPendente.destino.id}
+          descricao={`${ganhoPendente.lead.nome} vai para a etapa "${ganhoPendente.destino.nome}".`}
+          valorAtual={ganhoPendente.lead.valor_negociado ?? ganhoPendente.lead.valor_proposta ?? (Number(ganhoPendente.lead.valor_orcamentos) || null)}
+          onCancelar={() => setGanhoPendente(null)}
+          onConfirmar={valor => ganharDepoisDoValor(ganhoPendente, valor)}
         />
       )}
     </DndContext>

@@ -13,7 +13,7 @@ import TagsBar from '@/components/whatsapp/TagsBar'
 import type {
   LeadKanban, FunnelWithStages,
   LeadContact, LeadNote, LeadTask, LeadResponsibleHistory, Profile, ContactRole,
-  QuoteStatus, LeadStageHistory, StatusLead, MotivoArquivamento,
+  QuoteStatus, LeadStageHistory, StatusLead, MotivoArquivamento, LeadEvento,
 } from '@/types/database'
 import {
   CONTACT_ROLE_LABELS, ORIGEM_OPTIONS, STATUS_LEAD_LABELS, MOTIVOS_ARQUIVAMENTO,
@@ -39,6 +39,7 @@ import { tagsDoTipo } from '@/lib/tags'
 import { faltandoDoErro, type ValoresFixos } from '@/lib/obrigatorios'
 import { comPessoaDoContato, dependentesDoContato, separarPessoaENegocio } from '@/lib/contatos'
 import { gravarPessoa } from '@/lib/contatos-gravacao'
+import { arquivadoForaDoFunil } from '@/lib/negocios'
 import type { Contato } from '@/types/database'
 import Link from 'next/link'
 
@@ -92,6 +93,7 @@ type TimelineItem =
   | { kind: 'task';  id: string; ts: string; task: LeadTask }
   | { kind: 'resp';  id: string; ts: string; history: LeadResponsibleHistory }
   | { kind: 'stage'; id: string; ts: string; stageHistory: LeadStageHistoryWithDetails }
+  | { kind: 'evento'; id: string; ts: string; evento: LeadEvento }
 
 const COLUNAS_DO_FORM = ['email', 'telefone', 'sobrenome', 'profissao', 'cidade', 'estado', 'origem', 'responsavel_id'] as const
 
@@ -569,6 +571,13 @@ function LeadDrawer({
   const [tasks,         setTasks]         = useState<LeadTask[]>([])
   const [respHistory,   setRespHistory]   = useState<LeadResponsibleHistory[]>([])
   const [stageHistory,  setStageHistory]  = useState<LeadStageHistoryWithDetails[]>([])
+  const [eventos,       setEventos]       = useState<LeadEvento[]>([])
+
+  function carregarEventos(id: string) {
+    void supabase.from('lead_eventos').select('*').eq('lead_id', id)
+      .order('criado_em', { ascending: false })
+      .then(({ data }) => { if (data) setEventos(data as LeadEvento[]) })
+  }
   const [quotes,      setQuotes]      = useState<LeadQuote[]>([])
   const [quotesLoaded, setQuotesLoaded] = useState(false)
   const [copiedQuoteId, setCopiedQuoteId] = useState<string | null>(null)
@@ -634,6 +643,7 @@ function LeadDrawer({
       .then(({ data }) => {
         if (data) setStageHistory(data as LeadStageHistoryWithDetails[])
       })
+    carregarEventos(id)
     supabase.from('lead_negotiation').select('*').eq('lead_id', id).maybeSingle()
       .then(({ data }) => {
         if (data) setNegotiation({
@@ -1037,6 +1047,7 @@ function LeadDrawer({
       await desarquivar(lead.id)
       setArquivado(false)
       setArqMotivoAtual(null)
+      carregarEventos(lead.id)
       onSaved()
     } catch (err) {
       setStatusError(err instanceof Error ? err.message : 'Erro ao desarquivar. Tente novamente.')
@@ -1051,6 +1062,7 @@ function LeadDrawer({
     ...tasks.filter(t => t.concluida).map(t => ({ kind: 'task' as const, id: t.id, ts: t.updated_at, task: t })),
     ...respHistory.map(h  => ({ kind: 'resp'  as const, id: h.id,  ts: h.created_at,  history: h })),
     ...stageHistory.map(h => ({ kind: 'stage' as const, id: h.id,  ts: h.criado_em,   stageHistory: h })),
+    ...eventos.map(e      => ({ kind: 'evento' as const, id: e.id, ts: e.criado_em,   evento: e })),
   ].sort((a, b) => new Date(b.ts).getTime() - new Date(a.ts).getTime())
 
   // ── Derived ────────────────────────────────────────────────────────────────
@@ -1138,7 +1150,9 @@ function LeadDrawer({
             {arquivado && (
               <p style={{ fontSize: 12, fontWeight: 600, color: '#5B6470', margin: '6px 0 0' }}>
                 Arquivado{lead.arquivado_em ? ` em ${format(new Date(lead.arquivado_em), 'd MMM yy', { locale: ptBR })}` : ''}
-                {arqMotivoAtual ? `: ${arqMotivoAtual}` : ''}. Fora do funil até desarquivar ou o contato mandar mensagem.
+                {arqMotivoAtual ? `: ${arqMotivoAtual}` : ''}. {arquivadoForaDoFunil({ arquivado: true, arquivado_motivo: arqMotivoAtual })
+                  ? 'Fora do funil até desarquivar; mensagens do contato ficam aqui.'
+                  : 'Fora do funil até desarquivar ou o contato mandar mensagem.'}
               </p>
             )}
             <p style={{ fontSize: 12, fontWeight: 600, color: '#9AA79C', margin: '6px 0 0' }}>
@@ -1626,6 +1640,7 @@ function LeadDrawer({
                           {item.kind === 'task' && <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M5 13l4 4L19 7"/></svg>}
                           {item.kind === 'resp' && <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>}
                           {item.kind === 'stage' && <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M5 12h14M13 6l6 6-6 6"/></svg>}
+                          {item.kind === 'evento' && <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M20 7H4m16 0l-1 12a2 2 0 01-2 2H7a2 2 0 01-2-2L4 7m16 0V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2m6 5h4"/></svg>}
                         </div>
                         {!isLast && <div style={{ flex: 1, width: '2px', background: '#E9E5D8', marginTop: '4px' }} />}
                       </div>
@@ -1650,6 +1665,24 @@ function LeadDrawer({
                               Responsável → <span style={{ fontWeight: 700, color: '#25402C' }}>{profiles.find(p => p.id === item.history.novo_responsavel_id)?.full_name ?? 'Nenhum'}</span>
                             </p>
                           )}
+                          {item.kind === 'evento' && (() => {
+                            const e = item.evento
+                            const quem = e.autor_id
+                              ? (profiles.find(p => p.id === e.autor_id)?.full_name ?? 'Alguém')
+                              : e.tipo === 'desarquivado' ? 'Uma mensagem recebida' : 'O sistema'
+                            return (
+                              <>
+                                <p style={{ fontSize: '13.5px', color: '#35543B', margin: e.detalhe ? '0 0 6px' : 0 }}>
+                                  {quem} {e.tipo === 'arquivado' ? 'arquivou o negócio' : 'desarquivou o negócio'}
+                                </p>
+                                {e.detalhe && (
+                                  <p style={{ fontSize: '12.5px', color: '#71856F', margin: 0 }}>
+                                    {e.tipo === 'arquivado' ? 'Motivo' : 'Estava arquivado como'}: {e.detalhe}
+                                  </p>
+                                )}
+                              </>
+                            )
+                          })()}
                           {item.kind === 'stage' && (() => {
                             const h       = item.stageHistory
                             const de      = h.de_stage

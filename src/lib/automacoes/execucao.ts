@@ -6,11 +6,13 @@ export type MotivoPulo =
   | 'ja_na_etapa'
   | 'etapa_nao_movivel'
   | 'negocio_ganho'
+  | 'arquivado'
   | 'sem_telefone'
   | 'sem_conversa'
   | 'modelo_ausente'
   | 'sem_credenciais'
   | 'mal_configurada'
+  | 'ja_perdido'
 
 /**
  * Resultado de uma execução de automação, gravado em `automation_runs`.
@@ -23,6 +25,7 @@ export type EtapaFalha = 'meta' | 'banco' | 'banco_apos_envio'
 export type ResultadoAutomacao =
   | { kind: 'etapa_movida'; de: string | null; para: string }
   | { kind: 'modelo_enviado'; templateId: string; waMessageId: string | null }
+  | { kind: 'lead_perdido'; de: string | null; para: string | null }
   | { kind: 'pulado'; motivo: MotivoPulo }
   | { kind: 'falhou'; etapa: EtapaFalha; erro: string; httpStatus?: number }
 
@@ -53,6 +56,8 @@ function colunas(resultado: ResultadoAutomacao): { motivo: string | null; detalh
       return { motivo: null, detalhe: { de: resultado.de, para: resultado.para } }
     case 'modelo_enviado':
       return { motivo: null, detalhe: { templateId: resultado.templateId, waMessageId: resultado.waMessageId } }
+    case 'lead_perdido':
+      return { motivo: null, detalhe: { de: resultado.de, para: resultado.para } }
     case 'pulado':
       return { motivo: resultado.motivo, detalhe: null }
     case 'falhou':

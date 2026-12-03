@@ -143,11 +143,13 @@ async function handler(req: NextRequest) {
       ])
       processed++
 
-      // Automação de mensagem enviada (ex.: mover lead para Em atendimento)
-      try {
-        await runWaAutomation(admin, 'outbound_message', msg.unit_id, msg.conversation_id)
-      } catch (e) {
-        console.error(`[process-scheduled] runWaAutomation outbound falhou id=${msg.id}:`, e)
+      // Automação "atendente respondeu": só texto agendado; template não é resposta
+      if (msg.type !== 'template') {
+        try {
+          await runWaAutomation(admin, 'outbound_message', msg.unit_id, msg.conversation_id)
+        } catch (e) {
+          console.error(`[process-scheduled] runWaAutomation outbound falhou id=${msg.id}:`, e)
+        }
       }
     } catch {
       await admin.from('wa_scheduled_messages').update({ status: 'failed' }).eq('id', msg.id)

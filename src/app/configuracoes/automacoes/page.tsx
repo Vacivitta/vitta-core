@@ -40,6 +40,7 @@ export default async function AutomacoesPage() {
     { data: funnels },
     { data: execucoes },
     { data: falhas },
+    { data: motivos },
   ] = await Promise.all([
     supabase
       .from('funnel_stages')
@@ -84,6 +85,12 @@ export default async function AutomacoesPage() {
       .order('criado_em', { ascending: false })
       .limit(100)
       .returns<LinhaExecucao[]>(),
+    supabase
+      .from('motivos_perda')
+      .select('id, nome, funnel_id')
+      .eq('unit_id', unitId)
+      .eq('ativo', true)
+      .order('ordem'),
   ])
 
   const normalizedStages = (stages ?? []).map(s => ({
@@ -102,6 +109,7 @@ export default async function AutomacoesPage() {
       funnels={(funnels ?? []) as { id: string; nome: string }[]}
       execucoes={(execucoes ?? []).map(paraExecucao)}
       falhas={(falhas ?? []).map(paraExecucao)}
+      motivos={motivos ?? []}
     />
   )
 }

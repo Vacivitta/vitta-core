@@ -19,7 +19,7 @@ interface WaTemplate {
 
 interface QuoteAutomation {
   id: string; unit_id: string; quote_status: AutomationTrigger
-  action: 'move_stage' | 'archive' | 'none'; stage_id: string | null; ativo: boolean
+  action: 'move_stage' | 'archive' | 'none'; stage_id: string | null; template_id: string | null; ativo: boolean
 }
 
 interface WaAutomation {
@@ -30,27 +30,33 @@ interface WaAutomation {
 interface TimedAutomation {
   id: string; unit_id: string; nome: string; condition: string
   threshold_hours: number; action: string
-  template_id: string | null; action_stage_id: string | null
+  template_id: string | null; action_stage_id: string | null; motivo_perda_id: string | null
   filter_stage_id: string | null; filter_funnel_id: string | null
   ativo: boolean
 }
+
+interface MotivoPerda { id: string; nome: string; funnel_id: string }
 
 interface Props {
   currentUser: Profile; stages: Stage[]
   initialQuoteAutomations: QuoteAutomation[]; initialWaAutomations: WaAutomation[]
   templates: WaTemplate[]; initialTimedAutomations: TimedAutomation[]; funnels: Funnel[]
   execucoes: AutomationRunComLead[]; falhas: AutomationRunComLead[]
+  motivos: MotivoPerda[]
 }
 
 // ── Config ────────────────────────────────────────────────────────────────────
 
-const QUOTE_AUTOMATABLE: AutomationTrigger[] = ['criado', 'enviado', 'aceito', 'recusado']
+const QUOTE_AUTOMATABLE: AutomationTrigger[] = ['criado', 'enviado', 'aceito', 'recusado', 'expirado']
+/** Expirado roda no banco (138), que não envia modelo. */
+const QUOTE_COM_MODELO: ReadonlySet<AutomationTrigger> = new Set<AutomationTrigger>(['criado', 'enviado', 'aceito', 'recusado'])
 
 const QUOTE_TRIGGER_META: Record<string, { label: string; desc: string; color: string }> = {
   criado:   { label: 'Orçamento Criado',       desc: 'Quando um orçamento é criado para o contato',  color: '#7C3AED' },
   enviado:  { label: 'Enviado ao Paciente',    desc: 'Quando o link do orçamento é copiado/enviado', color: '#3E9849' },
   aceito:   { label: 'Aceito pelo Paciente',   desc: 'Quando o paciente aceita o orçamento',         color: '#1D9E75' },
   recusado: { label: 'Recusado pelo Paciente', desc: 'Quando o paciente recusa o orçamento',         color: '#EF4444' },
+  expirado: { label: 'Orçamento Expirado',     desc: 'Quando a validade do orçamento passa sem resposta', color: '#9AA79C' },
 }
 
 const WA_TRIGGERS = [
@@ -69,14 +75,19 @@ const TIMED_CONDITIONS = [
 const TIMED_ACTIONS = [
   { key: 'send_template', label: 'Enviar template WhatsApp' },
   { key: 'move_stage',    label: 'Mover para etapa' },
+  { key: 'mark_lost',     label: 'Marcar perdido' },
 ]
 
-type ActionType = 'none' | 'move_stage' | 'send_template'
+type ActionType = 'none' | 'move_stage' | 'send_template' | 'archive'
 type RowState = { action: ActionType; stage_id: string; template_id: string }
 
 const ACCENT_TIMED = '#F59E0B'
 
 const GATILHOS_ORCAMENTO: Record<string, string> = {
+  quote_criado:   'Orçamento criado',
+  quote_enviado:  'Orçamento enviado',
+  quote_aceito:   'Orçamento aceito',
+  quote_recusado: 'Orçamento recusado',
   quote_expirado: 'Orçamento expirado',
 }
 
@@ -93,6 +104,7 @@ const MOTIVO_PULO_LABEL: Record<string, string> = {
   ja_na_etapa:       'Lead já estava na etapa',
   etapa_nao_movivel: 'Lead numa etapa que a automação não altera',
   negocio_ganho:     'Negócio já ganho (mensagem de atendimento)',
+  arquivado:         'Negócio arquivado (fora do funil)',
   sem_telefone:      'Conversa sem telefone',
   sem_conversa:      'Lead sem conversa no WhatsApp',
   modelo_ausente:    'Template não encontrado',
@@ -114,7 +126,7 @@ function textoDetalhe(detalhe: Record<string, unknown> | null, chave: string): s
 
 export default function AutomacoesClient({
   currentUser, stages, initialQuoteAutomations, initialWaAutomations, templates, initialTimedAutomations, funnels,
-  execucoes, falhas,
+  execucoes, falhas, motivos,
 }: Props) {
   const supabase = createClient()
   const unitId   = currentUser.unit_id ?? ''
@@ -132,7 +144,7 @@ export default function AutomacoesClient({
     const r: Record<string, RowState> = {}
     for (const s of QUOTE_AUTOMATABLE) {
       const ex = initialQuoteAutomations.find(a => a.quote_status === s)
-      r[s] = { action: ex?.action === 'archive' ? 'none' : (ex?.action ?? 'none') as ActionType, stage_id: ex?.stage_id ?? '', template_id: '' }
+      r[s] = { action: ex?.action ?? 'none', stage_id: ex?.stage_id ?? '', template_id: ex?.template_id ?? '' }
     }
     return r
   }
@@ -154,6 +166,7 @@ export default function AutomacoesClient({
   const [newTimedAction, setNewTimedAction] = useState('send_template')
   const [newTimedTemplateId, setNewTimedTemplateId] = useState('')
   const [newTimedStageId, setNewTimedStageId] = useState('')
+  const [newTimedMotivoId, setNewTimedMotivoId] = useState('')
   const [newFilterFunnelId, setNewFilterFunnelId] = useState('')
   const [newFilterStageId, setNewFilterStageId] = useState('')
   const [savingTimed, setSavingTimed] = useState(false)
@@ -169,6 +182,11 @@ export default function AutomacoesClient({
     return acc
   }, {})
 
+  const nomeFunil = (id: string) => funnels.find(f => f.id === id)?.nome ?? 'Funil'
+  const motivosPorFunil = (newFilterFunnelId ? motivos.filter(m => m.funnel_id === newFilterFunnelId) : motivos)
+    .reduce<Record<string, MotivoPerda[]>>((acc, m) => { (acc[m.funnel_id] ??= []).push(m); return acc }, {})
+  const modelosMeta = templates.filter(t => t.template_name)
+
   const filterStages = newFilterFunnelId
     ? stages.filter(s => s.funnel_id === newFilterFunnelId)
     : stages
@@ -179,9 +197,16 @@ export default function AutomacoesClient({
     for (const status of QUOTE_AUTOMATABLE) {
       const row = quoteRows[status]
       const ex  = initialQuoteAutomations.find(a => a.quote_status === status)
-      const payload = { unit_id: unitId, quote_status: status, action: row.action === 'send_template' ? 'none' : row.action, stage_id: row.action === 'move_stage' && row.stage_id ? row.stage_id : null, ativo: true }
-      if (ex) await supabase.from('quote_automations').update(payload).eq('id', ex.id)
-      else    await supabase.from('quote_automations').insert(payload)
+      const payload = {
+        unit_id: unitId, quote_status: status, action: row.action === 'send_template' ? 'none' : row.action,
+        stage_id: row.action === 'move_stage' && row.stage_id ? row.stage_id : null,
+        template_id: QUOTE_COM_MODELO.has(status) && row.template_id ? row.template_id : null,
+        ativo: true,
+      }
+      const { error: err } = ex
+        ? await supabase.from('quote_automations').update(payload).eq('id', ex.id)
+        : await supabase.from('quote_automations').insert(payload)
+      if (err) { setError('Erro ao salvar: ' + err.message); setSavingQ(false); return }
     }
     setSavingQ(false); setSavedQ(true)
   }
@@ -208,6 +233,7 @@ export default function AutomacoesClient({
     if (!unitId || !newCondition || !newTimedAction) return
     if (newTimedAction === 'send_template' && !newTimedTemplateId) return
     if (newTimedAction === 'move_stage' && !newTimedStageId) return
+    if (newTimedAction === 'mark_lost' && !newTimedMotivoId) return
 
     setSavingTimed(true); setError('')
     const payload = {
@@ -218,6 +244,7 @@ export default function AutomacoesClient({
       action: newTimedAction,
       template_id: newTimedAction === 'send_template' ? newTimedTemplateId : null,
       action_stage_id: newTimedAction === 'move_stage' ? newTimedStageId : null,
+      motivo_perda_id: newTimedAction === 'mark_lost' ? newTimedMotivoId : null,
       filter_stage_id: newFilterStageId || null,
       filter_funnel_id: newFilterFunnelId || null,
       ativo: true,
@@ -231,7 +258,7 @@ export default function AutomacoesClient({
 
   function resetNewForm() {
     setShowNewTimed(false); setNewName(''); setNewCondition(''); setNewThresholdHours(48)
-    setNewTimedAction('send_template'); setNewTimedTemplateId(''); setNewTimedStageId('')
+    setNewTimedAction('send_template'); setNewTimedTemplateId(''); setNewTimedStageId(''); setNewTimedMotivoId('')
     setNewFilterFunnelId(''); setNewFilterStageId('')
   }
 
@@ -402,11 +429,30 @@ export default function AutomacoesClient({
                     </div>
                   )}
 
+                  {/* Loss reason picker */}
+                  {newCondition && newTimedAction === 'mark_lost' && (
+                    <div>
+                      <Label>Motivo da perda</Label>
+                      <select value={newTimedMotivoId} onChange={e => setNewTimedMotivoId(e.target.value)} style={inputStyle}>
+                        <option value="">Selecione um motivo...</option>
+                        {Object.entries(motivosPorFunil).map(([funnelId, ms]) => (
+                          <optgroup key={funnelId} label={nomeFunil(funnelId)}>
+                            {ms.map(m => <option key={m.id} value={m.id}>{m.nome}</option>)}
+                          </optgroup>
+                        ))}
+                      </select>
+                      <p style={{ fontSize: 10, color: '#9AA79C', margin: '4px 0 0' }}>
+                        O negócio vai para a etapa de perda do funil. Ganhos, já perdidos e arquivados ficam como estão.
+                        Em outro funil, usa o motivo de mesmo nome.
+                      </p>
+                    </div>
+                  )}
+
                   {/* Summary + Save */}
                   {newCondition && (
                     <div style={{ display: 'flex', alignItems: 'center', gap: 12, paddingTop: 4 }}>
                       <button onClick={createTimedAutomation}
-                        disabled={savingTimed || !newCondition || (newTimedAction === 'send_template' && !newTimedTemplateId) || (newTimedAction === 'move_stage' && !newTimedStageId)}
+                        disabled={savingTimed || !newCondition || (newTimedAction === 'send_template' && !newTimedTemplateId) || (newTimedAction === 'move_stage' && !newTimedStageId) || (newTimedAction === 'mark_lost' && !newTimedMotivoId)}
                         style={{
                           padding: '10px 24px', fontSize: 13, fontWeight: 700, borderRadius: 9, border: 'none', cursor: 'pointer',
                           background: ACCENT_TIMED, color: '#fff', opacity: savingTimed ? 0.7 : 1,
@@ -431,6 +477,7 @@ export default function AutomacoesClient({
               {timedAutos.map(auto => {
                 const tpl = templates.find(t => t.id === auto.template_id)
                 const stg = stages.find(s => s.id === auto.action_stage_id)
+                const motivo = motivos.find(m => m.id === auto.motivo_perda_id)
                 const filterStg = stages.find(s => s.id === auto.filter_stage_id)
                 const filterFnl = funnels.find(f => f.id === auto.filter_funnel_id)
                 const days = auto.threshold_hours >= 24 ? `${Math.floor(auto.threshold_hours / 24)}d` : `${auto.threshold_hours}h`
@@ -463,6 +510,11 @@ export default function AutomacoesClient({
                       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 4 }}>
                         {auto.action === 'send_template' && tpl && (
                           <span style={{ fontSize: 11, color: '#71856F' }}>Template: <strong>{tpl.name}</strong></span>
+                        )}
+                        {auto.action === 'mark_lost' && (
+                          <span style={{ fontSize: 11, color: motivo ? '#71856F' : '#DC2626' }}>
+                            Motivo: <strong>{motivo?.nome ?? 'removido (regra não roda)'}</strong>
+                          </span>
                         )}
                         {auto.action === 'move_stage' && stg && (
                           <span style={{ fontSize: 11, color: '#71856F' }}>
@@ -508,14 +560,16 @@ export default function AutomacoesClient({
           {/* ══════════════ Orçamentos ══════════════ */}
           <Section
             icon={<svg width="18" height="18" fill="none" stroke="#3E9849" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>}
-            title="Automações de Orçamento" desc="Mova o contato quando o status de um orçamento mudar" accentColor="#3E9849"
+            title="Automações de Orçamento" desc="Mova o negócio, marque como perdido ou envie um modelo quando o status de um orçamento mudar" accentColor="#3E9849"
             onSave={saveQuote} saving={savingQ} saved={savedQ}
           >
             {QUOTE_AUTOMATABLE.map(status => {
               const meta = QUOTE_TRIGGER_META[status]
               return (
                 <AutomationCard key={status} label={meta.label} desc={meta.desc} accentColor={meta.color}
-                  row={quoteRows[status]} stages={stagesByFunnel} allStages={stages} templates={[]}
+                  row={quoteRows[status]} stages={stagesByFunnel} allStages={stages}
+                  templates={QUOTE_COM_MODELO.has(status) ? modelosMeta : []} allowLose
+                  optionalTemplate={QUOTE_COM_MODELO.has(status)}
                   onChange={patch => setQuoteRow(status, patch)} />
               )
             })}
@@ -580,16 +634,22 @@ interface AutomationCardProps {
   label: string; desc: string; accentColor: string; row: RowState
   stages: Record<string, { funnel: string; stages: Stage[] }>; allStages: Stage[]
   templates: WaTemplate[]; showTemplatePicker?: boolean
+  /** Orçamento: oferece "Marcar como perdido" (action 'archive' de quote_automations). */
+  allowLose?: boolean
+  /** Orçamento: modelo enviado junto com a ação, em row.template_id. */
+  optionalTemplate?: boolean
   onChange: (patch: Partial<RowState>) => void
 }
 
-function AutomationCard({ label, desc, accentColor, row, stages, allStages, templates, showTemplatePicker, onChange }: AutomationCardProps) {
+function AutomationCard({ label, desc, accentColor, row, stages, allStages, templates, showTemplatePicker, allowLose, optionalTemplate, onChange }: AutomationCardProps) {
   const targetStage = allStages.find(s => s.id === row.stage_id)
   const targetTemplate = templates.find(t => t.id === row.template_id)
-  const statusLabel = row.action === 'move_stage' ? 'Mover' : row.action === 'send_template' ? 'Template' : 'Sem ação'
+  const statusLabel = row.action === 'move_stage' ? 'Mover' : row.action === 'send_template' ? 'Template'
+    : row.action === 'archive' ? 'Perdido' : optionalTemplate && row.template_id ? 'Modelo' : 'Sem ação'
   const actions: { key: ActionType; label: string }[] = [
     { key: 'none', label: 'Nenhuma ação' }, { key: 'move_stage', label: 'Mover contato para →' },
   ]
+  if (allowLose) actions.push({ key: 'archive', label: 'Marcar como perdido' })
   if (showTemplatePicker) actions.push({ key: 'send_template', label: 'Enviar template' })
 
   return (
@@ -635,6 +695,23 @@ function AutomationCard({ label, desc, accentColor, row, stages, allStages, temp
             </select>
             <p style={{ fontSize: 10, color: '#9AA79C', margin: 0 }}>Variáveis {'{{1}}'} preenchidas automaticamente: nome do cliente, atendente, data e horário</p>
           </>
+        )}
+        {row.action === 'archive' && (
+          <p style={{ fontSize: 11, color: '#71856F', margin: 0 }}>
+            O negócio vai para a etapa de perda do funil. Negócio ganho fica como está.
+          </p>
+        )}
+        {optionalTemplate && (
+          <div>
+            <p style={{ fontSize: 11, fontWeight: 700, color: '#9AA79C', textTransform: 'uppercase', letterSpacing: '0.06em', margin: '4px 0 6px' }}>Enviar modelo (opcional)</p>
+            <select value={row.template_id} onChange={e => onChange({ template_id: e.target.value })} style={{
+              ...inputStyle, border: `1px solid ${row.template_id ? accentColor + '60' : '#EBE7DA'}`, cursor: 'pointer',
+            }}>
+              <option value="">Não enviar</option>
+              {templates.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </select>
+            <p style={{ fontSize: 10, color: '#9AA79C', margin: '4px 0 0' }}>Vai para a conversa mais recente do contato. Só modelos aprovados pela Meta.</p>
+          </div>
         )}
         {row.action === 'move_stage' && row.stage_id && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, background: accentColor + '0D', border: `1px solid ${accentColor}30`, borderRadius: 8, padding: '7px 12px' }}>
