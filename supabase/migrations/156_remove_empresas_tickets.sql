@@ -16,10 +16,10 @@
 --      funções da 147 (fn_empresa_vinculo_unidade, fn_conversa_empresa,
 --      fn_ticket_consistente, fn_ticket_notifica, fn_funil_objeto_fixo,
 --      fn_lead_funil_negocio).
---   3. funnels.objeto passa a aceitar só 'negocio'. A coluna continua: 12
---      lugares do app e as funções do banco (abrir_negocio_da_mensagem,
---      mesclar_contatos) filtram por ela, e trocar isso mexeria em função
---      SECURITY DEFINER já em produção.
+--   3. funnels.objeto passa a aceitar só 'negocio'. A coluna continua: 17
+--      lugares do app filtram funis por ela (contados em 03/12/2026), e a
+--      função do banco abrir_negocio_da_mensagem (SECURITY DEFINER) valida a
+--      etapa contra ela — trocar isso mexeria em função já em produção.
 --   4. unidade_modulos: apaga as linhas de 'empresas' e 'tickets' e aperta o
 --      CHECK para os quatro módulos que restam (orcamentos, catalogo,
 --      campanhas, qrcode).
