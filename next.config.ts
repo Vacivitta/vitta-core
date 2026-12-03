@@ -2,7 +2,6 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   // Gera .next/standalone (servidor Node mínimo) para a imagem Docker da VPS.
-  // A Vercel ignora essa opção e continua com o próprio empacotamento.
   output: 'standalone',
   experimental: {
     // Com proxy (src/proxy.ts), o Next guarda uma cópia do corpo e entrega à rota

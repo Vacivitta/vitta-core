@@ -1,9 +1,0 @@
-{
-  "regions": ["cle1"],
-  "crons": [
-    {
-      "path": "/api/orcamento/check-expiring",
-      "schedule": "0 10 * * *"
-    }
-  ]
-}

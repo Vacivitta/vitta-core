@@ -12,8 +12,7 @@
 #     COOLIFY_DEPLOY_URL     https://coolify.vacivitta.com.br/api/v1/deploy?uuid=<uuid-do-app>
 #     COOLIFY_TOKEN          token da API do Coolify com permissão de deploy
 #
-# Enquanto VPS_SUPABASE_URL não estiver definida, o workflow não roda (a produção
-# continua na Vercel durante a preparação).
+# Enquanto VPS_SUPABASE_URL não estiver definida, o workflow não roda.
 
 name: Docker image (VPS)
 
