@@ -52,10 +52,12 @@ _Avoid_: Lead, oportunidade, deal
 
 **Empresa**:
 Uma organização com que a unidade se relaciona (licenciado, cliente corporativo, fornecedor); ligada ou não conforme a unidade.
+_Removido do produto em 03/12/2026_ (migração 156): o módulo Empresas saiu.
 _Avoid_: Conta, organização
 
 **Ticket**:
 Um pedido de suporte com funil próprio, aberto por ou para um contato, uma empresa ou alguém da equipe.
+_Removido do produto em 03/12/2026_ (migração 156): o módulo Tickets saiu.
 _Avoid_: Chamado, ocorrência, protocolo
 
 **Dependente**:
@@ -65,7 +67,7 @@ _Avoid_: Paciente vinculado, contato secundário
 ## Funil e status
 
 **Funil**:
-Sequência de etapas por onde passam negócios (ou tickets) de uma unidade.
+Sequência de etapas por onde passam os negócios de uma unidade.
 _Avoid_: Pipeline, quadro, kanban
 
 **Etapa**:
@@ -95,7 +97,7 @@ A troca de mensagens de uma conexão com um contato ou com um grupo.
 _Avoid_: Chat, atendimento, ticket
 
 **Portal do cliente**:
-Espaço que a família (ou o licenciado) abre por link com código, sem senha, para acompanhar agendamentos, orçamentos, tickets e as doses registradas.
+Espaço que a família (ou o licenciado) abre por link com código, sem senha, para acompanhar agendamentos, orçamentos e as doses registradas.
 _Avoid_: Área do cliente, app do paciente
 
 **Dose aplicada**:
@@ -113,7 +115,7 @@ _Avoid_: Comunidade, lista
 ## Configuração
 
 **Módulo**:
-Conjunto de funções que cada unidade liga ou desliga (Empresas, Tickets, Orçamentos, Campanhas...); nenhum é exclusivo de um tipo de unidade.
+Conjunto de funções que cada unidade liga ou desliga (Orçamentos, Catálogo, Campanhas, QR Code...); nenhum é exclusivo de um tipo de unidade.
 _Avoid_: Recurso, add-on, plugin
 
 **Campo personalizado**:
