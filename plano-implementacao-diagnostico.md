@@ -361,3 +361,418 @@ Conferido contra o código das branches `fuso-tarefas`, `fatia-1-ajustes`, `fati
 - Valor do desfecho: `valor_orcamentos` soma orçamentos **ativos** (083), então o valor padrão do modal pode ser maior que o do orçamento aceito.
 
 **Conferido e mantido como estava:** as seis funções da 147 e o funil de ticket que a 156 apaga (1 na Teste, 3 etapas, 7 motivos de perda); as regras de arquivamento da Fatia 2; o `fn_exige_modulo` e as políticas de `unidade_modulos`; a ordem pós-restore (`ordem_pos_restore` do `tests/db/run.sh`, CLAUDE.md e runbook, com a 154 e a 156 e sem a 147); a empilhagem real da 66 sobre a 64; o caso de teste 380 da remoção; e o seed "Não é cliente (erro, spam, fornecedor)".
+
+---
+
+# VittaDesk 2.0 — Grandes linhas
+
+> **Status:** rascunho. Nada aqui foi aprovado — é a base para o grill e o plano de execução. As entregas do P1 (Fatias 1–5) continuam na ordem anterior e não são tocadas por esta seção.
+
+## O que muda de verdade
+
+- **Motor de automação n8n-like** (gatilhos, condições, ações, fluxos visuais) substitui o motor atual (`src/lib/automacoes/`) e abre caminho para o agente monitor.
+- **Agentes de IA** com base de conhecimento e regras por unidade, chave API própria ou prompts programados.
+- **Rastreamento de campanha** (Meta/Facebook/Instagram) com identificação de qual campanha específica trouxe o paciente.
+- **Dashboard expandido** com métricas de campanha, atendente, SLA e fechamento.
+- **Página de orçamento interativa** (substitui o PDF por uma página com link temporário, aceitar/recusar).
+
+## Como os módulos interagem
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                        VittaDesk 2.0                             │
+│                                                                 │
+│  ┌──────────┐   ┌──────────────┐   ┌───────────────────────┐   │
+│  │ Rastreio │   │   Motor de   │   │   Agente   │   Agente │   │
+│  │Campanha  │──▶│  Automação   │──▶│  Monitor  │   IA     │   │
+│  │ (Meta)   │   │  (n8n-like)  │   │          │          │   │
+│  └──────────┘   └──────┬───────┘   └─────┬─────┘ ────┬────┘   │
+│       │                │                  │            │       │
+│       ▼                ▼                  ▼            ▼       │
+│  ┌──────────────────────────────────────────────────────────┐   │
+│  │               Base de Conhecimento + Regras              │   │
+│  │         (por unidade, com RLS e versionamento)           │   │
+│  └──────────────────────────────────────────────────────────┘   │
+│                                                                 │
+│  ┌──────────────────────────────────────────────────────────┐   │
+│  │                    Dashboard 2.0                          │   │
+│  │  Campanhas · Atendentes · SLA · Fechamento · Orçamentos  │   │
+│  └──────────────────────────────────────────────────────────┘   │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+## Arquitetura proposta por componente
+
+### 1. Motor de automação (n8n-like)
+
+| Camada | Responsabilidade | Estado atual |
+|--------|-----------------|--------------|
+| **Gatilhos** | Evento no sistema: mensagem recebida, etapa movida, orçamento enviado, data chegou, campanha atribuída | Fragmentado: regras por tempo, orçamento e eventos de arquivamento |
+| **Condições** | Filtros AND/OR: etapa é X, valor > Y, campo data_hora < Z, campanha = W | Apenas filtro de etapa e tempo |
+| **Ações** | Mover etapa, marcar perdido, enviar modelo, adicionar tag, atribuir, notificar, abrir ganho/perdido, criar tarefa | Parcial (marcar perdido, enviar modelo) |
+| **Fluxos** | Sequência encadeada de gatilho→condições→ações, com espera, ramificação e loop | Só linear, sem interface visual |
+
+**Armazenamento:** tabela `automacoes_fluxos` (JSONB) com a definição do fluxo + tabela `automacao_execucoes` (log de cada execução, já existe em parte). Cada unidade tem seus fluxos próprios.
+
+**Interface:** editor visual (arrastar blocos) é P2 — no MVP, formulário de blocos empilhados (gatilho → condições → ações), tipo "cadeia de if/else". O renderizador executa cada bloco em ordem.
+
+### 2. Agentes de IA
+
+Dois agentes, sem over-engineering:
+
+**Agente Monitor (P1 — vem primeiro):**
+- Lê conversas e negócios periodicamente
+- Pontua: tom inadequado, resposta genérica, tempo de espera, falta de follow-up
+- Sugere ações: "Chamar supervisor", "Revisar resposta", "Agendar retorno"
+- Dispara notificação ou abertura de tarefa
+- NÃO envia mensagem ao paciente — só assiste e alerta a equipe
+
+**Agente Assistente (P2):**
+- Resumo da conversa para o atendente
+- Sugestão de resposta (baseada em base de conhecimento + regras da unidade)
+- Responde perguntas frequentes do atendente sobre processos
+- Sempre enviado por uma pessoa (não automático ao paciente)
+
+**Implementação de IA:**
+- **Chave API própria por unidade** (modelo configurável no painel: GPT-4, Claude, ou outro)
+- **Base de conhecimento** em tabela própria (`conhecimento_unidades`), com versionamento e revisão por gestor
+- **Prompts programados** por fluxo: cada automação pode ter um prompt opcional que é enviado à IA antes da ação (ex.: "Com base nesta conversa, qual o melhor modelo para enviar?")
+- **Custo por uso** registrado por execução (tokens in/out)
+
+### 3. Rastreamento de campanha
+
+**Nível 1 — UTM no link:**
+- `?utm_source=meta&utm_campaign=campanha-x` no link de entrada
+- Webhook/landing page grava `campanha_origem` no contato/negócio
+- Roda hoje no item 41 do painel (entrada de interessados)
+
+**Nível 2 — Meta Conversions API:**
+- Eventos de lead e orçamento enviados de servidor para servidor
+- Correlação por `fbclid` + `click_id` (quando disponível)
+- Pixels Meta configurados por unidade
+
+**Nível 3 — Atribuição de conversa:**
+- Quando o paciente chega por campanha, a abertura do primeiro negócio herda a campanha
+- Histórico de mudança de campanha (se o paciente voltar por outra)
+
+**Tabela:** `campanhas` (nome, plataforma, utm_source, utm_campaign, pixel_id, ativa) + `lead_campanhas` (lead_id, campanha_id, data_primeiro_contato, origem).
+
+### 4. Dashboard 2.0
+
+| Painel | Métricas | Fonte |
+|--------|----------|-------|
+| **Visão Geral** | Receita, leads, taxa de conversão, tempo médio de fechamento | Ganhos + leads |
+| **Campanhas** | Leads por campanha, custo por lead (se integrado com Meta Ads), taxa de aceite de orçamento | campanhas + leads |
+| **Atendentes** | Tempo de resposta, tempo online, leads atendidos, taxa de fechamento, avaliação (agente monitor) | mensagens + automacao_execucoes |
+| **Orçamentos** | Taxa de aceite, tempo até resposta, taxa de expiração | quotes |
+| **SLA** | % dentro do prazo, médias por etapa, alertas | horarios_atendimento + lead_stage_history |
+
+### 5. Página de orçamento interativa
+
+Hoje a página já tem:
+- Header com clínica, paciente, status
+- Lista de itens + total
+- Condições de pagamento (pacotes)
+- Botões Aceitar/Recusar
+
+O que muda:
+- A página **torna-se a experiência oficial** (não só uma tela intermediária)
+- Estilização própria (design novo, não o CSS genético atual)
+- Link temporário com expiração (configurável: 7, 15, 30 dias)
+- Tracking de visualizado via JS (não SSR) — já previsto na Fatia 5
+- "Tenho dúvidas" no lugar de "Recusar" (abre WhatsApp/webhook ao atendente)
+- Status adicionais: `expirado`, `em_analise`
+
+## Ordem de implementação sugerida
+
+| Fase | Conteúdo | Depende de |
+|------|----------|------------|
+| **V2.0-A** | Motor de automação (n8n-like) + editor de fluxos | Fatia 5 (motor atual consolidado) |
+| **V2.0-B** | Agente Monitor + base de conhecimento | V2.0-A |
+| **V2.0-C** | Rastreamento de campanha (Meta) + dashboard de campanhas | V2.0-A |
+| **V2.0-D** | Página de orçamento interativa (design novo) | — (independe das outras) |
+| **V2.0-E** | Agente Assistente + dashboard completo | V2.0-B + V2.0-C |
+| **V2.0-F** | API de integração externa (webhooks, MCP) | V2.0-E |
+
+## Riscos específicos
+
+| Risco | Mitigação |
+|-------|-----------|
+| Motor novo quebra automações em produção | Rodar paralelo ao motor atual; migrar fluxo por fluxo |
+| IA alucinando resposta ao paciente | Agente Assistente nunca envia ao paciente sem revisão humana |
+| Custo de API de IA por uso | Limite por unidade + alerta de gasto |
+| Meta mudando API de conversões | Camada de abstração; eventos armazenados localmente primeiro |
+| Orçamento interativa quebrada no WhatsApp | Testar com user-agent real; fallback para PDF |
+
+## Decisões tomadas (grill de 04/12/2026)
+
+### Acesso e usuários
+- **Motor de automação e agentes:** apenas gestor e admin configuram.
+- **Agente Monitor:** lê todas as conversas; filtros configuráveis por tempo, mensagem específica, etc.
+- **Dashboard:** para gestor/admin E atendente (visões diferentes).
+- **Orçamento interativa:** sem acesso controlado (token público como hoje); HTML no lugar do PDF; atendente pode reenviar link; toda a unidade vê o resultado.
+
+### Ações do orçamento
+- **"Aceitar":** abre automaticamente (configurável por unidade nas automações); usa o mesmo card.
+- **"Tenho dúvidas":** notifica o atendente para entrar em contato; status intermediário "em análise".
+- **Validade:** configurável (7/15/30 dias); atendente pode estender quando entra em análise.
+- **Expirado:** notifica atendente + número da unidade; aparece como "expirado"; paciente pode continuar vendo dentro do período de vencimento.
+- **PDF abolido definitivamente** — sem fallback.
+
+### Agentes de IA
+- **Agente Monitor:** tempo real com guardas de custo (execução periódica em horários específicos); notifica atendente (erro/informação incorreta) e supervisor (acompanhamento); sugere E bloqueia dependendo da gravidade; pontuações armazenadas no histórico.
+- **Agente Assistente:** configurável; responde o primeiro atendimento geral.
+- **IA:** chave API própria por unidade; base de conhecimento local (vetorial recomendado); prompts programados por fluxo; custo por uso registrado.
+
+### Rastreamento de campanha
+- Direcionado ao WhatsApp; usar Meta Conversions API + UTM.
+- Tudo via API (registro automático, acompanhamento real).
+- Serviço próprio no VittaDesk (não depende de ferramenta externa).
+- Campanhas: nome, plataforma, UTM, pixel_id, ativa; relação com lead na primeira abertura.
+
+### Motor de automação V2.0
+- Substitui o motor atual (`src/lib/automacoes/`).
+- Herda regras existentes (orçamento, tempo, arquivamento) e as migra para o formato novo.
+- Loop prevention obrigatório; trava contra execuções concorrentes no mesmo lead.
+- Interface: editor de blocos empilhados (gatilho → condições → ações). Editor visual arrastar é P2.
+
+### Base de conhecimento
+- Texto livre + estruturado (FAQ).
+- Por unidade, com botão de compartilhar com outras unidades.
+- Vetorial (recomendado) para busca semântica.
+
+### Fora do escopo V2.0
+- Faturamento/cobrança: **ENTRA**.
+- Portal do paciente: NÃO ENTRA.
+- Formulário de entrada de interessados: NÃO ENTRA.
+
+### Custos e observabilidade
+- Dashboard não precisa mostrar custo de IA.
+- Métricas de campanha, atendente e fechamento: SIM.
+- Todos veem métricas (transparência); admin e gestor têm visão completa.
+
+### Rollback
+- Motor desligável unidade por unidade (volta ao motor antigo temporariamente).
+- PDF: não tem volta — atualização definitiva.
+
+## Decisões pendentes (precisam ser resolvidas antes de codificar)
+
+| # | Decisão | Proposta | Quem decide |
+|---|---------|----------|-------------|
+| 1 | Execução do motor: batch (cron) ou webhook (tempo real)? | **Híbrido:** webhook para eventos instantâneos (mensagem recebida, etapa movida) + cron para gatilhos de data/tempo. Melhor UX sem custo excessivo. | Pedro |
+| 2 | Agente Monitor: periodicidade e janela de execução | **Por configuração:** gestor define horários ativos (ex.: 08–18h) e intervalo (5/15/30 min). Fora da janela, só críticos (bloqueio de gravidade alta). | Pedro + equipe |
+| 3 | Base de conhecimento: vetorial ou texto completo? | **Vetorial (recomendado):** embedding + pgvector no Supabase. Custo baixo, busca semântica funciona melhor para perguntas em linguagem natural. Fallback: busca por palavras-chave se o embedding falhar. | Pedro |
+| 4 | Motor paralelo ou substituição direta? | **Paralelo primeiro:** motor novo roda ao lado do atual. Fluxos são migrados gradualmente. Quando todos os fluxos estiverem no novo, o antigo é removido. | Pedro |
+| 5 | Domínio do orçamento interativo | **Domínio próprio** (ex.: orc.vittadesk.com.br) = mais confiança, tracking próprio, sem dependência de URL de app. | Pedro |
+| 6 | Chave API de IA: por unidade ou global? | **Por unidade** (cada licenciado usa sua própria chave). VittaDesk não paga pela IA — o licenciado traz a chave. Mais controle, mais escalável. | Pedro |
+| 7 | Meta Conversions API: eventos de lead apenas, ou também otimização? | **Começar com eventos de lead + orçamento.** Otimização de campanha (CPA) vem depois, quando houver volume suficiente. | Pedro |
+
+> **Todas as 7 decisões foram confirmadas em 04/12/2026.** O plano abaixo é baseado nelas.
+
+---
+
+# Plano de execução — VittaDesk 2.0
+
+> **Fase atual:** P1 (Fatias 1–5) em andamento. V2.0 começa DEPOIS da Fatia 5 e da virada de chave em Itu e Salto.
+> **Filosofia:** entregar valor funcionando antes de refinar. Cada fase pode ser usada independentemente — não precisa esperar a próxima para obter ROI.
+
+## Visão geral das fases
+
+```
+P1 (Fatias 1-5) ──▶ Virada ──▶ V2.0-A ──▶ V2.0-B ──▶ V2.0-C ──▶ V2.0-D ──▶ V2.0-E ──▶ V2.0-F
+                   (Itu+Salto)         (motor)    (monitor)  (campanha) (orc.inter) (dashboard+IA) (integração)
+```
+
+| Fase | Entregue | Para quem |
+|------|----------|-----------|
+| **V2.0-A** | Motor de automação n8n-like | Gestor/Admin |
+| **V2.0-B** | Agente Monitor + base de conhecimento | Gestor/Admin |
+| **V2.0-C** | Rastreamento de campanha (Meta) + dados crus | Gestor |
+| **V2.0-D** | Página de orçamento interativa | Paciente (público) |
+| **V2.0-E** | Agente Assistente + Dashboard 2.0 completo | Todos |
+| **V2.0-F** | API de integração (webhooks, MCP) | Desenvolvedores |
+
+## V2.0-A: Motor de automação n8n-like
+
+**Objetivo:** substituir o motor atual (`src/lib/automacoes/`) por um sistema de fluxos visuais, sem quebrar o que já existe.
+
+**Estratégia:** paralelo. O motor novo roda ao lado. As automações existentes (regras de orçamento, tempo, arquivamento) são reescritas no formato novo, mas o motor antigo continua funcionando até que todos os fluxos estejam migrados.
+
+### Tasks
+
+| # | Task | Descrição | Tamanho | Arquivos principais |
+|---|------|-----------|---------|---------------------|
+| A1 | **Schema do banco** | `automacao_fluxos` (id, unidade_id, nome, ativo, definicao JSONB, criado_em, atualizado_em) + `automacao_execucoes` (id, fluxo_id, lead_id, trigger, resultado, erro, iniciado_em, finalizado_em) | M | `supabase/migrations/159_automacao_fluxos.sql` |
+| A2 | **Modelo de dados do fluxo** | Interface TypeScript para definição de fluxo: `{ trigger, conditions: [], actions: [], config: { loop_max, parallel: boolean } }`. Gatilhos: `mensagem_recebida`, `etapa_movida`, `orcamento_enviado`, `orcamento_aceito`, `orcamento_recusado`, `data_chegou`, `lead_criado`, `lead_arquivado`. Condições: `etapa_eq`, `etapa_in`, `valor_gt`, `valor_lt`, `campo_eq`, `campo_gt`, `campo_lt`, `tempo_parado_dias`, `orcamento_status`, `campanha_eq`. Ações: `mover_etapa`, `marcar_perdido`, `enviar_modelo`, `adicionar_tag`, `remover_tag`, `atribuir`, `notificar`, `abrir_ganho`, `abrir_perdido`, `criar_tarefa`, `aguardar`, `ramificar`. | G | `src/lib/automacoes-v2/tipos.ts` |
+| A3 | **Engine de execução** | Função pura `executarFluxo(fluxo, contexto)` que: (1) valida trigger, (2) avalia condições (AND/OR), (3) executa ações em ordem, (4) trata ramificações, (5) respeita `loop_max` (max 10 iterações), (6) respeita trava de concorrência por lead_id. Híbrido webhook + cron: eventos entram por API route, gatilhos de data por cron a cada minuto. | G | `src/lib/automacoes-v2/engine.ts`, `src/app/api/automacoes-v2/executar/route.ts` |
+| A4 | **Trava de concorrência** | Lock por `lead_id` + `fluxo_id` com TTL de 30s (Redis ou tabela `automacao_locks`). Previne execução duplicada. | P | `src/lib/automacoes-v2/lock.ts` |
+| A5 | **Migração dos fluxos existentes** | Ler regras atuais de `automacoes` e `quote_automations` e converter para o formato novo. Regras de orçamento → fluxos V2.0. Regras de tempo → fluxos V2.0. Regras de arquivamento → fluxos V2.0. | M | Script de migração |
+| A6 | **Tela de edição de fluxos** | Formulário de blocos empilhados: seletor de gatilho → lista de condições (AND/OR) → lista de ações. Cada bloco tem delete e reorder (drag simples). Validação: não permite salvar fluxo inválido. | G | `src/app/configuracoes/automacoes/AutomacoesV2Client.tsx` |
+| A7 | **Testes** | Engine: teste de cada gatilho, condição e ação isoladamente. Teste de fluxo completo (trigger → condição → ação). Teste de loop prevention. Teste de concorrência (2 execuções simultâneas no mesmo lead). | G | `tests/automacoes-v2/` |
+| A8 | **Deploy paralelo** | Feature flag `AUTOMACAO_V2_ATIVA` por unidade. Quando false, motor antigo funciona. Quando true, motor novo. Migração gradual: ativar unidade por unidade no Teste, depois Itu, depois Salto. | P | `src/lib/feature-flags.ts` |
+
+**Critérios de pronto:**
+- No Teste, um fluxo "mensagem recebida + etapa é X → mover para Y + enviar modelo" funciona de ponta a ponta.
+- Regras de orçamento existentes (expiração, aceito, recusado) rodam no motor novo.
+- Loop prevention testado: fluxo que entra em loop é abortado na iteração 10.
+- Concorrência testada: 2 requisições simultâneas no mesmo lead executam apenas uma vez.
+
+**Estimativa:** ~3 semanas (1 dev)
+
+---
+
+## V2.0-B: Agente Monitor + Base de Conhecimento
+
+**Objetivo:** assistência inteligente para a equipe — não para o paciente. O agente monitor analisa conversas, pontua e alerta. A base de conhecimento alimenta o agente assistente (V2.0-E).
+
+### Tasks
+
+| # | Task | Descrição | Tamanho | Arquivos principais |
+|---|------|-----------|---------|---------------------|
+| B1 | **Schema: base de conhecimento** | `conhecimento_documentos` (id, unidade_id, titulo, conteudo, embedding vector(1536), versao, aprovado_por, aprovado_em, criado_em) + `conhecimento_compartilhamentos` (documento_id, unidade_id). | M | `supabase/migrations/160_conhecimento.sql` |
+| B2 | **Embeddings** | Função `gerarEmbedding(texto)` que chama a API de IA da unidade (configurável) e retorna vetor 1536d. Armazena em `conhecimento_documentos.embedding`. Fallback: se a API falhar, busca por palavras-chave (`to_tsvector`). | M | `src/lib/ia/embeddings.ts` |
+| B3 | **Busca semântica** | Função `buscarConhecimento(unidade_id, query, limite)` que: (1) gera embedding da query, (2) busca por similaridade de cosseno (`<=>` do pgvector), (3) filtra por unidade_id + compartilhamentos, (4) retorna top-k resultados. | M | `src/lib/ia/busca-conhecimento.ts` |
+| B4 | **CRUD de conhecimento** | Tela para gestor/admin: criar, editar, aprovar, versionar e compartilhar documentos. Aprovação: documento não aparece para o agente até aprovado. | M | `src/app/configuracoes/conhecimento/` |
+| B5 | **Agente Monitor — regras de análise** | Configuração de regras por unidade: `{ regra: "tom_inadequado", acao: "notificar_atendente", gravidade: "alta" }`, `{ regra: "info_incorreta", acao: "notificar_supervisor", gravidade: "media" }`, `{ regra: "sem_resposta_ha_X_min", acao: "sugerir_retorno", gravidade: "baixa" }`. Cada regra tem filtros: período, tipo de mensagem, etapa do funil. | G | `src/lib/agentes/monitor/regras.ts` |
+| B6 | **Agente Monitor — execução** | Função `analisarConversa(conversa_id, regras)` que: (1) pega as últimas N mensagens, (2) envia à IA com as regras como prompt estruturado, (3) recebe pontuação e flags, (4) grava em `automacao_execucoes` com tipo `monitor`, (5) dispara ações conforme gravidade. Janela de execução configurável (horários ativos). Fora da janela: só gravidade alta/bloqueio. | G | `src/lib/agentes/monitor/executar.ts` |
+| B7 | **Interface do monitor** | Painel para gestor/admin: ver pontuações por atendente, histórico de alertas, regras ativas. Atendente vê seus próprios alertas. | M | `src/app/configuracoes/monitor/` + widget no atendimento |
+| B8 | **Custo de IA** | Cada execução registra `tokens_input`, `tokens_output`, `custo_estimado` em `automacao_execucoes`. Relatório de custo por unidade/mês. Alerta quando ultrapassa limite configurado. | P | Extensão de `automacao_execucoes` |
+
+**Critérios de pronto:**
+- Gestor consegue cadastrar um documento na base de conhecimento.
+- Agente Monitor detecta uma mensagem com tom inadequado e notifica o atendente.
+- Supervisor recebe alerta de informação incorreta no atendimento.
+- Custo de IA é registrado e visível no painel.
+
+**Estimativa:** ~4 semanas (1 dev)
+
+---
+
+## V2.0-C: Rastreamento de Campanha + Meta Conversions API
+
+**Objetivo:** saber exatamente de onde veio cada paciente, com dados reais da Meta.
+
+### Tasks
+
+| # | Task | Descrição | Tamanho | Arquivos principais |
+|---|------|-----------|---------|---------------------|
+| C1 | **Schema: campanhas** | `campanhas` (id, unidade_id, nome, plataforma, utm_source, utm_medium, utm_campaign, pixel_id, access_token, ativa, criado_em) + `lead_campanhas` (id, lead_id, campanha_id, data_primeiro_contato, origem, fbclid, click_id). | M | `supabase/migrations/161_campanhas.sql` |
+| C2 | **Webhook de entrada (UTM)** | Quando um lead é criado via webhook ou link de campanha, ler UTM params e associar à campanha. Se não encontrar campanha cadastrada, criar automaticamente ou atribuir a "Direto". | M | `src/app/api/webhooks/entrada/route.ts` |
+| C3 | **Meta Conversions API** | Serviço próprio: `src/lib/meta/conversoes.ts`. Recebe evento (lead, orçamento_enviado, orcamento_aceito, orcamento_recusado), envia para Meta via server-side API. Registra `fbclid` e `click_id` para correlação. Retry com backoff exponencial. | G | `src/lib/meta/conversoes.ts` + queue |
+| C4 | **Configuração de campanhas** | Tela para gestor/admin: cadastrar campanhas, configurar pixel e access token, ver status de conexão (testar conexão com um clique). | M | `src/app/configuracoes/campanhas/` |
+| C5 | **Atribuição automática** | Quando um lead chega por campanha, o primeiro negócio aberto herda a campanha. Se o paciente voltar por outra campanha, cria novo lead com a nova campanha (não sobrescreve). | P | Lógica em `abrir_negocio_da_mensagem` |
+| C6 | **Relatório de campanhas** | Tabela: campanha, leads gerados, taxa de aceite de orçamento, tempo médio de fechamento, receita gerada. Exportação CSV. | M | Dashboard component |
+| C7 | **Testes** | Testar webhook UTM, testar envio para Meta (mock), testar correlação fbclid, testar retry. | M | `tests/campanhas.test.mjs` |
+
+**Critérios de pronto:**
+- Lead criado via link com UTM aparece no dashboard com a campanha correta.
+- Evento de "orçamento enviado" chega na Meta.
+- Relatório de campanhas mostra leads, taxa de aceite e receita por campanha.
+
+**Estimativa:** ~3 semanas (1 dev)
+
+---
+
+## V2.0-D: Página de Orçamento Interativa
+
+**Objetivo:** substituir o PDF por uma página HTML estilizada, com link temporário e ações do paciente. **Esta fase é independente das outras — pode começar em paralelo.**
+
+### Tasks
+
+| # | Task | Descrição | Tamanho | Arquivos principais |
+|---|------|-----------|---------|---------------------|
+| D1 | **Design e estilização** | Estilização própria da página (não o CSS genético atual). O design final será definido pelo time, mas a estrutura HTML já é a base. Layout mobile-first (WhatsApp). | M | `src/app/orcamento/ver/[token]/page.tsx`, `PublicQuoteClient.tsx` |
+| D2 | **Link temporário com expiração** | `quotes.valido_ate` (calculado a partir de `criado_em` + `validade_dias` da unidade). Página verifica: se expirado, mostra "Orçamento expirado — entre em contato". Atendente pode estender a validade (ação no atendimento). | P | `src/app/orcamento/ver/[token]/page.tsx` |
+| D3 | **"Tenho dúvidas"** | Substitui botão "Recusar". Clica → notifica atendente (WhatsApp/webhook) → status vai para `em_analise`. Atendente vê na lista de orçamentos. | P | `PublicQuoteClient.tsx`, API route |
+| D4 | **Tracking de visualizado via JS** | Ao carregar, cliente faz `fetch('/api/orcamento/visualizado', { token })`. Servidor marca `visualizado_em` e muda status para `visualizado`. Não marca no SSR (previne contagem de preview do WhatsApp). | P | `src/app/orcamento/ver/[token]/page.tsx`, `src/app/api/orcamento/visualizado/route.ts` |
+| D5 | **Domínio próprio** | Configurar `orc.vittadesk.com.br` (ou domínio do licenciado) como origem dos links. Proxy reverso no Coolify/Nginx. | P | Infra + `next.config.ts` |
+| D6 | **Reenvio de link** | Atendente pode reenviar o link pelo chat. Novo token gerado ou reutilizado? Decisão: **reutilizar** o mesmo token (simples, não quebra links salvos). | P | `src/app/atendimento/AtendimentoClient.tsx` |
+| D7 | **Novos status** | `em_analise` (paciente clicou "tenho dúvidas"), `expirado` (validade passou), `visualizado` (paciente abriu a página). Atualizar QUOTE_STATUS_LABELS e QUOTE_STATUS_COLORS. | P | `src/types/database.ts` |
+
+**Critérios de pronto:**
+- Paciente abre link no WhatsApp, vê o orçamento estilizado, clica "Aceitar" → notifica atendente.
+- Paciente clica "Tenho dúvidas" → atendente recebe notificação.
+- Link expirado mostra página adequada.
+- Visualizado é marcado por JS, não SSR.
+
+**Estimativa:** ~2 semanas (1 dev)
+
+---
+
+## V2.0-E: Agente Assistente + Dashboard 2.0
+
+**Objetivo:** dashboard completo com métricas de campanha, atendente, SLA e fechamento. Agente assistente sugere respostas no atendimento.
+
+### Tasks
+
+| # | Task | Descrição | Tamanho | Arquivos principais |
+|---|------|-----------|---------|---------------------|
+| E1 | **Dashboard — fonte única de receita** | Funil e Dashboard leem o mesmo campo: `lead_negotiation.valor_negoiado`. Corrigir `src/lib/dashboard/negocios.ts` (hoje soma orçamentos aceitos). | P | `src/lib/dashboard/negocios.ts` |
+| E2 | **Dashboard — Visão Geral** | Receita do período, leads criados, taxa de conversão (ganhos/leads), tempo médio de fechamento, leads por etapa. Filtro de período (igual ao do Dashboard atual). | M | `src/app/dashboard/` |
+| E3 | **Dashboard — Campanhas** | Leads por campanha, taxa de aceite de orçamento, receita por campanha, custo por lead (se integrado com Meta). | M | `src/app/dashboard/campanhas/` |
+| E4 | **Dashboard — Atendentes** | Tempo de resposta, tempo online, leads atendidos, taxa de fechamento, avaliação do agente monitor. Ranking anônimo (transparência). | M | `src/app/dashboard/atendentes/` |
+| E5 | **Dashboard — Orçamentos** | Taxa de aceite, tempo até resposta, taxa de expiração, taxa de "tenho dúvidas". | P | `src/app/dashboard/orcamentos/` |
+| E6 | **Dashboard — SLA** | % dentro do prazo, média por etapa, alertas. Usa `horarios_atendimento` + `lead_stage_history`. | M | `src/app/dashboard/sla/` |
+| E7 | **Agente Assistente — sugestão de resposta** | No atendimento, botão "Sugerir resposta" que: (1) pega as últimas mensagens da conversa, (2) busca na base de conhecimento, (3) envia à IA com prompt configurado pela unidade, (4) mostra sugestão em painel lateral. Atendente edita e envia (não envia automaticamente). | G | `src/app/atendimento/AtendimentoClient.tsx` + `src/lib/ia/assistente.ts` |
+| E8 | **Agente Assistente — primeiro atendimento** | Configurável: gestor define se o assistente responde automaticamente o primeiro contato de um lead novo. Resposta padrão baseada em regras + base de conhecimento. | M | `src/lib/atendimento/primeiro-contato.ts` |
+| E9 | **Visões diferentes** | Gestor/admin: todos os painéis + métricas de custo de IA. Atendente: só seus próprios dados + sugestão de resposta. | P | RLS + filtros |
+
+**Critérios de pronto:**
+- Dashboard mostra receita igual no funil e no dashboard.
+- Gestor vê métricas de campanha e atendente.
+- Atendente vê suas próprias métricas e recebe sugestões de resposta.
+- Agente Assistente responde primeiro contato (se configurado).
+
+**Estimativa:** ~4 semanas (1 dev)
+
+---
+
+## V2.0-F: API de Integração (Webhooks, MCP)
+
+**Objetivo:** integração externa — o VittaDesk fala com o resto do ecossistema.
+
+### Tasks
+
+| # | Task | Descrição | Tamanho | Arquivos principais |
+|---|------|-----------|---------|---------------------|
+| F1 | **Webhooks de eventos** | Tela para configurar webhooks por unidade. Eventos: `lead_criado`, `lead_ganho`, `lead_perdido`, `orcamento_enviado`, `orcamento_aceito`, `orcamento_recusado`, `mensagem_recebida`. Retry com backoff. | M | `src/app/api/webhooks/` + `src/lib/webhooks/dispatcher.ts` |
+| F2 | **MCP de leitura** | Acesso só-leitura por usuário, respeitando perfis. Endpoints: leads, conversas, orçamentos, métricas. Respeita RLS por unidade. | G | `src/app/api/mcp/` |
+| F3 | **MCP de escrita** | Permite criar/atualizar leads, mover etapas, enviar modelos. Com validação de permissões. | G | `src/app/api/mcp/` |
+| F4 | **Documentação da API** | OpenAPI/Swagger para desenvolvedores. Guia de integração para licenciados. | P | `/docs/api` |
+
+**Critérios de pronto:**
+- Webhook dispara quando lead é ganho.
+- MCP permite listar leads de uma unidade.
+- Documentação disponível para integradores.
+
+**Estimativa:** ~3 semanas (1 dev)
+
+---
+
+## Cronograma consolidado
+
+```
+Semana 1-6:   P1 (Fatias 1-5) — EM ANDAMENTO
+Semana 7:     Virada de chave (Itu + Salto)
+
+Semana 8-9:   V2.0-A (Motor de automação)
+Semana 10-11: V2.0-B (Agente Monitor)
+Semana 10-11: V2.0-D (Orçamento interativa) [paralelo a V2.0-B]
+Semana 12-14: V2.0-C (Campanhas + Meta)
+Semana 15-18: V2.0-E (Dashboard + Agente Assistente)
+Semana 19-21: V2.0-F (API + MCP)
+
+Total P1 + V2.0: ~21 semanas (~5 meses) com 1 dev
+```
+
+**Com 2 devs:** ~13 semanas (~3 meses), com V2.0-A, V2.0-B e V2.0-D em paralelo nas primeiras semanas.
+
+## Ordem de prioridade dentro de cada fase
+
+Dentro de cada fase, a ordem é: banco → engine/lógica → interface → testes → deploy. Nenhuma fase começa antes da anterior estar em produção no Teste.
+
+## Contingência
+
+- Se a Meta Conversions API for mais complexa que o esperado, começar só com UTM e adicionar a API depois.
+- Se o motor paralelo for muito custoso em manutenção, considerar substituição direta na metade da migração.
+- Se o pgvector não for viável (custo/complexidade), usar busca por palavras-chave (`to_tsvector`) como fallback — já decidido como opção.

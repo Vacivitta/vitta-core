@@ -4,6 +4,7 @@ import { createClient }             from '@supabase/supabase-js'
 import { runAutoAssign }            from '../auto-assign/route'
 import { isValidVerifyToken }       from '@/lib/whatsapp/credentials'
 import { runWaAutomation }          from '@/lib/whatsapp/automation'
+import { dispararAutomacaoV2 }       from '@/lib/automacoes-v2/integracao-webhook'
 import { buscarConversaPorTelefone, buscarLeadPorTelefone } from '@/lib/whatsapp/telefone'
 import { formatarTelefone, normalizarWaPhone, variantesTelefone } from '@/lib/telefone'
 import { resumoErro } from '@/lib/log-seguro'
@@ -432,6 +433,15 @@ async function handleInboundMessage(value: WAValue, msg: WAMessage) {
     await runWaAutomation(supabase, 'inbound_message', unitId, conv.id)
   } catch (e) {
     console.error('[WA webhook] runWaAutomation inbound falhou:', e)
+  }
+
+  // 4d. Motor V2.0 (feature flag) — roda paralelo ao motor antigo
+  if (conv.lead_id) {
+    try {
+      await dispararAutomacaoV2(supabase, unitId, conv.lead_id, conv.id)
+    } catch (e) {
+      console.error('[WA webhook] dispararAutomacaoV2 falhou:', e)
+    }
   }
 
   // 5. Tenta auto-distribuir — re-fetch para ter queue_id e assigned_to atualizados
