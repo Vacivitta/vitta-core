@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { getCredenciaisDaConexao } from '@/lib/whatsapp/credentials'
-import { resumoErro } from '@/lib/log-seguro'
-import { falha, type ResultadoAutomacao } from '@/lib/automacoes/execucao'
+import { getCredenciaisDaConexao } from '../whatsapp/credentials.ts'
+import { resumoErro } from '../log-seguro.ts'
+import { falha, type ResultadoAutomacao } from './execucao.ts'
 
 const META_API_URL = 'https://graph.facebook.com/v20.0'
 

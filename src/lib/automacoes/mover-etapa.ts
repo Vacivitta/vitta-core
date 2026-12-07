@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { falha, type ResultadoAutomacao } from '@/lib/automacoes/execucao'
+import { falha, type ResultadoAutomacao } from './execucao.ts'
 
 /**
  * Move um lead para outra etapa do funil por automação (evento ou tempo).

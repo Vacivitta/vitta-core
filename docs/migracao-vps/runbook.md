@@ -137,12 +137,12 @@ Resolvidas: `WHATSAPP_APP_ID`/`WHATSAPP_APP_SECRET` no Coolify (validados na Met
 - **Cada migração nova** (090 em diante): aplicar com `--single-transaction`, registrar a versão **como `supabase_admin`** (`INSERT ... (version, name) VALUES ('0NN', '<nome>') ON CONFLICT DO NOTHING`) e rodar `notify pgrst, 'reload schema'`. No Postgres 15.8 da produção, `postgres` não é superusuário e não grava no registro, de propósito (só lê, por ser membro de `pg_read_all_data`).
 - **Nunca usar a CLI do Supabase contra a produção** (`db push`, `migration repair`, `db reset`): ela tentaria aplicar 001–089.
 - **Papel:** migração com GRANT/REVOKE ou que substitui função `SECURITY DEFINER` roda como `supabase_admin`. Como `postgres`, o REVOKE não tem efeito e só gera aviso.
-- **Depois de qualquer restauração do backup (OBRIGATÓRIO): ordem pós-restore.** O restore recria as funções com o privilégio padrão (EXECUTE para `authenticated`; `anon` fechado pela 091) e sem os REVOKE das migrações; o teste de restauração de 29/10 mostrou isso nas 12 funções restritas da 118. Reaplicar, como `supabase_admin`, cada uma com `--single-transaction` (registrar versão não precisa: já estão no registro), **nesta ordem exata: 113, 115, 121, 123, 124, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 137, 138, 141, 143, 144, 145, 146, 148, 149, 150, 151, 152, 153, 154, 156, 157, 118** — a mesma do CLAUDE.md, e o `tests/db/run.sh` simula o restore, aplica essa ordem e confere que privilégios e definições de toda função e view do `public` voltam ao estado de antes. Por quê:
+- **Depois de qualquer restauração do backup (OBRIGATÓRIO): ordem pós-restore.** O restore recria as funções com o privilégio padrão (EXECUTE para `authenticated`; `anon` fechado pela 091) e sem os REVOKE das migrações; o teste de restauração de 29/10 mostrou isso nas 12 funções restritas da 118. Reaplicar, como `supabase_admin`, cada uma com `--single-transaction` (registrar versão não precisa: já estão no registro), **nesta ordem exata: 113, 115, 121, 123, 124, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 137, 138, 141, 143, 144, 145, 146, 148, 149, 150, 151, 152, 153, 154, 156, 157, 159, 118** — a mesma do CLAUDE.md, e o `tests/db/run.sh` simula o restore, aplica essa ordem e confere que privilégios e definições de toda função e view do `public` voltam ao estado de antes. Por quê:
   - **118 por último**: a guarda dela aborta se alguma `SECURITY DEFINER` estiver aberta para `authenticated` fora da lista dela, e depois do restore estão abertas as de 121–133 (`mesclar_leads`, `registrar_erro_app`, funções de `lead_tags`, `lead_anexos` e de tags por tipo). A 090 não serve mais (a guarda dela é anterior à `is_gestor()`).
   - **113 e 115** fecham de novo as funções de trigger `fn_guard_lead_unit_change` e `fn_guard_unit_tipo`; **123** e **124** fecham `reservar_destinatarios_campanha` e `registrar_erro_app`.
   - **121 → 126 → 127 → 128 → 129**: cada uma recria `mesclar_leads` inteira a partir da anterior; a 129 tem de ser a última delas (parar antes traz uma versão que perde o status, recusa toda mesclagem ou perde os campos do lead removido).
   - **126 → 131 → 132 → 134**: 126 recria `leads_kanban`/`leads_arquivados` e `execute_quote_automation` com as regras antigas; 131 traz de volta a versão da automação que leva o perdido à etapa de perda; 132 recria as duas views com a regra do arquivamento (a 131 depois dela aborta: reaplicar a 132 de novo); 134 acrescenta `campos` à `leads_kanban` e só roda sobre a forma da 132. A 126 reaplicada não mexe em arquivamentos (`arquivado` é gerada).
-  - **130** depois da 129 (depende dela), **133** depois da 132 e antes da 118, **135** depois da 132 (fecha as funções de trigger dela e o `anon` de `criar_campanha`), **137** em qualquer ponto antes da 118 (fecha o `authenticated` de `reservar_mensagens_agendadas` e `reservar_disparo_por_tempo`), **138** em qualquer ponto antes da 118 (fecha `fn_quote_expirado_automacao`), **141** em qualquer ponto antes da 118 (fecha as funções de trigger `fn_valida_fuso` e `fn_horario_mesma_unidade`), **143** em qualquer ponto antes da 118 (fecha `fn_conexao_dona`, `fn_wa_config_conexao` e `fn_conversa_conexao`), **144** em qualquer ponto antes da 118 (fecha o `authenticated` de `reservar_envio_conexao`), **145** depois da 121 e da 143 (recria `auto_link_wa_conversation` e `fn_conversa_conexao`; fecha `fn_conexao_limite`), **146** em qualquer ponto antes da 118 (fecha `fn_exige_modulo`), **147** fora da ordem (a 156 apaga as tabelas e as funções dela; reaplicá-la as criaria de novo), **148** em qualquer ponto antes da 118 (fecha as funções do espelho de contatos), **149** depois da 148 (recria `fn_lead_contato_espelho` com o filtro de "mudou de fato"; fecha `fn_contato_espelho` e `fn_contato_atualizado`; refaz o GRANT por coluna de `contatos`), **150** depois da 145 e da 149 (recria `auto_link_wa_conversation`, `fn_lead_contato`, `fn_lead_contato_espelho` e `fn_lead_contato_apaga`), **151** depois da 130, da 134 e da 150 (recria `fn_campo_lead`, `fn_lead_campos`, `fn_lead_obrigatorios`, `fn_lead_contato` e a `leads_kanban`; fecha `fn_contato_campos`), **152** depois da 150 (recria `trg_lead_contato_espelho` com status e stage_id; fecha `fn_lead_contato_troca`, `fn_lead_dependentes_ficam` e `abrir_negocio_da_mensagem`), **153** depois da 152 (recria `abrir_negocio_da_mensagem` com a recusa a JWT do app; fecha `mesclar_contatos`), **154** antes da 118 (recria `mesclar_leads` levando `lead_eventos`; fecha a função de trigger `fn_lead_evento_arquivo`), **156** depois da 154 e antes da 118 (recria `mesclar_leads` sem empresas e tickets; fecha `fn_ticket_notifica` e as funções de trigger dela).
+  - **130** depois da 129 (depende dela), **133** depois da 132 e antes da 118, **135** depois da 132 (fecha as funções de trigger dela e o `anon` de `criar_campanha`), **137** em qualquer ponto antes da 118 (fecha o `authenticated` de `reservar_mensagens_agendadas` e `reservar_disparo_por_tempo`), **138** em qualquer ponto antes da 118 (fecha `fn_quote_expirado_automacao`), **141** em qualquer ponto antes da 118 (fecha as funções de trigger `fn_valida_fuso` e `fn_horario_mesma_unidade`), **143** em qualquer ponto antes da 118 (fecha `fn_conexao_dona`, `fn_wa_config_conexao` e `fn_conversa_conexao`), **144** em qualquer ponto antes da 118 (fecha o `authenticated` de `reservar_envio_conexao`), **145** depois da 121 e da 143 (recria `auto_link_wa_conversation` e `fn_conversa_conexao`; fecha `fn_conexao_limite`), **146** em qualquer ponto antes da 118 (fecha `fn_exige_modulo`), **147** fora da ordem (a 156 apaga as tabelas e as funções dela; reaplicá-la as criaria de novo), **148** em qualquer ponto antes da 118 (fecha as funções do espelho de contatos), **149** depois da 148 (recria `fn_lead_contato_espelho` com o filtro de "mudou de fato"; fecha `fn_contato_espelho` e `fn_contato_atualizado`; refaz o GRANT por coluna de `contatos`), **150** depois da 145 e da 149 (recria `auto_link_wa_conversation`, `fn_lead_contato`, `fn_lead_contato_espelho` e `fn_lead_contato_apaga`), **151** depois da 130, da 134 e da 150 (recria `fn_campo_lead`, `fn_lead_campos`, `fn_lead_obrigatorios`, `fn_lead_contato` e a `leads_kanban`; fecha `fn_contato_campos`), **152** depois da 150 (recria `trg_lead_contato_espelho` com status e stage_id; fecha `fn_lead_contato_troca`, `fn_lead_dependentes_ficam` e `abrir_negocio_da_mensagem`), **153** depois da 152 (recria `abrir_negocio_da_mensagem` com a recusa a JWT do app; fecha `mesclar_contatos`), **154** antes da 118 (recria `mesclar_leads` levando `lead_eventos`; fecha a função de trigger `fn_lead_evento_arquivo`), **156** depois da 154 e antes da 118 (recria `mesclar_leads` sem empresas e tickets; fecha `fn_ticket_notifica` e as funções de trigger dela), **159** depois da 157 e antes da 118 (recria `mesclar_leads` com as tabelas do motor V2.0 na lista de chaves estrangeiras para leads que ela trata).
   Conferir depois com `has_function_privilege`: `anon` = `false` em todas as funções `SECURITY DEFINER` e `authenticated` = `true` só em `is_global_admin`, `is_admin`, `is_gestor`, `get_agent_stats` e nas duas `record_stage_history`. Migração nova que crie função com REVOKE, recrie função ou view destas entra nesta ordem (e no `ordem_pos_restore` do `tests/db/run.sh`, que confere que este texto e o CLAUDE.md trazem a mesma sequência).
 
 ## Campanhas de WhatsApp: migração 123 e job `process-wa-campaigns` (passo manual, [H])
@@ -735,3 +735,47 @@ tabela, então a trava é no trigger).
    `campo_valor_valido` e `leads_kanban`, que estão na lista da 129 e da 151.
 
 Reversão: ver o cabeçalho da `157_agendamento.sql`.
+
+## Motor de automação V2.0: migração 159 e job `automacoes-v2` (passo manual, [H])
+O motor novo (fluxos: gatilho → condições → ações) convive com o motor atual. Cada unidade liga o novo com a flag
+`AUTOMACAO_V2_ATIVA` em `unit_features`; com a flag desligada, o motor atual continua dono dos eventos. A 159 cria
+`automacao_fluxos` (o fluxo por unidade), `automacao_execucoes` (o rastro de cada execução), `automacao_locks` (a
+trava por lead + fluxo, dada e tirada pelo servidor) e `unit_features` (as flags). Ela também recria `mesclar_leads`
+com as duas tabelas novas na lista de chaves estrangeiras de lead — sem isso, toda mesclagem de lead passa a ser
+recusada. Ordem:
+
+1. Depois da 157. Aplicar `159_automacao_fluxos.sql` como `supabase_admin`, com `--single-transaction`; registrar a
+   versão `159` em `supabase_migrations.schema_migrations` e rodar `notify pgrst, 'reload schema'`. A guarda da 159
+   aborta se rodar fora de `--single-transaction`, fora do `supabase_admin` ou sem a 113 (a função `is_gestor`).
+2. Não é destrutiva: só cria tabelas, índices, policies e recria `mesclar_leads` (mesma função da 156, com a lista de
+   chaves maior). Bastam o backup do dia e a aprovação padrão do Infra. A recriação da função exige `supabase_admin`
+   (é o dono dela).
+3. Deploy do app **antes** do passo 4 (a rota `/api/cron/automacoes-v2` precisa existir, senão o job recebe 404).
+4. Criar o job copiando URL e cabeçalho do job de agendadas, sem digitar o segredo:
+   ```sql
+   SELECT cron.schedule('automacoes-v2', '* * * * *',
+          replace(command, '/api/whatsapp/process-scheduled', '/api/cron/automacoes-v2'))
+     FROM cron.job WHERE jobname = 'process-wa-scheduled-messages';
+   ```
+   Equivalente com os valores explícitos (`<app_url>` e `<cron_secret>` como no `05-pos-migracao.sql`):
+   ```sql
+   SELECT cron.schedule('automacoes-v2', '* * * * *',
+     $c$SELECT net.http_post(url := '<app_url>/api/cron/automacoes-v2',
+        headers := jsonb_build_object('Authorization', 'Bearer <cron_secret>', 'Content-Type', 'application/json'),
+        body := '{}'::jsonb)$c$);
+   ```
+5. Conferir: `SELECT jobname, schedule, active FROM cron.job;` e, depois de 2 min,
+   `SELECT status, return_message, start_time FROM cron.job_run_details WHERE jobid = (SELECT jobid FROM cron.job WHERE jobname = 'automacoes-v2') ORDER BY start_time DESC LIMIT 3;`
+   e `SELECT status_code, created FROM net._http_response ORDER BY created DESC LIMIT 5;` (200; 401 = segredo errado).
+6. A flag ainda está desligada: o job roda, limpa as travas vencidas e não acha fluxo nenhum. Para ligar o motor novo
+   numa unidade, rodar o script de migração das regras e depois ligar a flag:
+   ```sql
+   INSERT INTO public.unit_features (unit_id, flag, ativo)
+     VALUES ('<unit_id>', 'AUTOMACAO_V2_ATIVA', true)
+     ON CONFLICT (unit_id, flag) DO UPDATE SET ativo = true;
+   ```
+   Só o `service_role` grava a flag (o `authenticated` só lê) — o insert acima é feito pelo servidor.
+7. Depois de um restore, reaplicar a 159 **depois da 157 e antes da 118** (ordem pós-restore): ela recria
+   `mesclar_leads`, que precisa conhecer as tabelas novas, e a 118 fecha os EXECUTE depois.
+
+Reversão: ver o cabeçalho da `159_automacao_fluxos.sql`.

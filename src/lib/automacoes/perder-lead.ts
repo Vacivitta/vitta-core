@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { falha, type ResultadoAutomacao } from '@/lib/automacoes/execucao'
-import { etapaAoPerder } from '@/lib/status-lead'
+import { falha, type ResultadoAutomacao } from './execucao.ts'
+import { etapaAoPerder } from '../status-lead.ts'
 import type { ResultadoEtapa, StatusLead } from '@/types/database'
 
 /**

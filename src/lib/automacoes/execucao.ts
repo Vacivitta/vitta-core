@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { resumoErro } from '@/lib/log-seguro'
+import { resumoErro } from '../log-seguro.ts'
 
 export type MotivoPulo =
   | 'sem_lead'

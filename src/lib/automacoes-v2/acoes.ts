@@ -1,0 +1,475 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { moverLeadDeEtapa } from '../automacoes/mover-etapa.ts'
+import { perderLeadPorAutomacao } from '../automacoes/perder-lead.ts'
+import { etapaAoGanhar, etapaAoPerder } from '../status-lead.ts'
+import type { ResultadoEtapa } from '@/types/database'
+import { avaliarCondicoes } from './condicoes.ts'
+import type { AcaoAutomacao, ContextoExecucao } from './tipos.ts'
+
+// ---------------------------------------------------------------------------
+// As ações de um fluxo.
+//
+// Cada ação devolve o mesmo formato: se deu certo, o que ela fez; se não, o
+// erro. As ações que mudam o negócio usam os mesmos caminhos do motor atual
+// (moverLeadDeEtapa, perderLeadPorAutomacao) para não haver duas regras de
+// "mover etapa" e "marcar perdido" no app.
+// ---------------------------------------------------------------------------
+
+/** Janela do mesmo modelo, como no motor atual (src/lib/whatsapp/automation.ts). */
+const JANELA_MODELO_MS = 24 * 60 * 60 * 1000
+
+export interface AcaoResultado {
+  ok: boolean
+  erro?: string
+  /** A ação pediu pausa: o fluxo para aqui e o cron volta depois */
+  aguardando?: string
+  /** A ação não agiu (e o motivo): o fluxo continua sem ela */
+  pulado?: string
+}
+
+/** O que a engine precisa saber para executar uma ação. */
+export interface ContextoAcao {
+  fluxo_id: string
+  gatilho: string
+  /** Nível dentro da cascata (0 é o fluxo disparado pelo evento) */
+  profundidade: number
+}
+
+export async function executarAcao(
+  supabase: SupabaseClient,
+  acao: AcaoAutomacao,
+  contexto: ContextoExecucao,
+  exec: ContextoAcao,
+): Promise<AcaoResultado> {
+  switch (acao.tipo) {
+    case 'mover_etapa':
+      return moverEtapa(supabase, acao, contexto)
+
+    case 'marcar_perdido':
+    case 'abrir_perdido':
+      return marcarPerdido(supabase, acao, contexto)
+
+    case 'enviar_modelo':
+      return enviarModelo(supabase, acao, contexto)
+
+    case 'adicionar_tag':
+      return adicionarTag(supabase, acao, contexto)
+
+    case 'remover_tag':
+      return removerTag(supabase, acao, contexto)
+
+    case 'atribuir':
+      return atribuir(supabase, acao, contexto)
+
+    case 'notificar':
+      return notificar(supabase, acao, contexto)
+
+    case 'abrir_ganho':
+      return abrirGanho(supabase, acao, contexto)
+
+    case 'criar_tarefa':
+      return criarTarefa(supabase, acao, contexto)
+
+    case 'aguardar':
+      return aguardar(acao)
+
+    case 'ramificar':
+      return ramificar(supabase, acao, contexto, exec)
+
+    case 'executar_fluxo':
+      return executarOutroFluxo(supabase, acao, contexto, exec)
+
+    default:
+      return { ok: false, erro: `ação desconhecida: ${String((acao as AcaoAutomacao).tipo)}` }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Etapa e desfecho
+// ---------------------------------------------------------------------------
+
+async function moverEtapa(
+  supabase: SupabaseClient,
+  acao: AcaoAutomacao,
+  contexto: ContextoExecucao,
+): Promise<AcaoResultado> {
+  const etapaId = String(acao.params.etapa_id ?? '')
+  if (!etapaId) return { ok: false, erro: 'etapa_id é obrigatório' }
+
+  // Mesmo quebra do motor atual (src/lib/whatsapp/automation.ts): negócio
+  // ganho não sai da etapa de ganho (sair reabriria o negócio) e lead
+  // arquivado fica fora do quadro.
+  if (contexto.lead?.status === 'ganho') return { ok: false, erro: 'negócio ganho não muda de etapa' }
+  if (contexto.lead?.arquivado) return { ok: false, erro: 'lead arquivado' }
+
+  const resultado = await moverLeadDeEtapa(
+    supabase,
+    { id: contexto.lead_id, stage_id: contexto.lead?.stage_id ?? null },
+    etapaId,
+  )
+
+  if (resultado.kind === 'falhou') return { ok: false, erro: resultado.erro }
+  if (resultado.kind === 'pulado' && resultado.motivo === 'mal_configurada') {
+    return { ok: false, erro: `etapa ${etapaId} não existe` }
+  }
+  return { ok: true }
+}
+
+async function marcarPerdido(
+  supabase: SupabaseClient,
+  acao: AcaoAutomacao,
+  contexto: ContextoExecucao,
+): Promise<AcaoResultado> {
+  const motivoId = acao.params.motivo_id ? String(acao.params.motivo_id) : null
+  const motivoTexto = acao.params.motivo ? String(acao.params.motivo) : null
+
+  // Com motivo escolhido: o caminho do motor atual (motivo do funil, etapa de
+  // perda, histórico).
+  if (motivoId) {
+    const resultado = await perderLeadPorAutomacao(supabase, contexto.lead_id, motivoId)
+    if (resultado.kind === 'falhou') return { ok: false, erro: resultado.erro }
+    return { ok: true }
+  }
+
+  // Sem motivo escolhido, só o texto: o que a regra de orçamento do motor
+  // antigo gravava ("Perdido por automação de orçamento").
+  if (!motivoTexto) return { ok: false, erro: 'motivo_id ou motivo é obrigatório' }
+
+  const { data: lead, error: leadErr } = await supabase
+    .from('leads')
+    .select('id, stage_id, funnel_id, status')
+    .eq('id', contexto.lead_id)
+    .maybeSingle()
+  if (leadErr) return { ok: false, erro: leadErr.message }
+  if (!lead) return { ok: false, erro: 'lead não encontrado' }
+  if (lead.status === 'perdido') return { ok: true }
+
+  const { data: etapas, error: etapasErr } = await supabase
+    .from('funnel_stages')
+    .select('id, ordem, resultado')
+    .eq('funnel_id', lead.funnel_id)
+  if (etapasErr) return { ok: false, erro: etapasErr.message }
+
+  const lista = (etapas ?? []) as { id: string; ordem: number; resultado: ResultadoEtapa | null }[]
+  const destino = etapaAoPerder(lista.find(s => s.id === lead.stage_id) ?? null, lista)
+
+  const { error: updErr } = await supabase
+    .from('leads')
+    .update(destino
+      ? { status: 'perdido', motivo_perda: motivoTexto, stage_id: destino }
+      : { status: 'perdido', motivo_perda: motivoTexto })
+    .eq('id', lead.id)
+  if (updErr) return { ok: false, erro: updErr.message }
+
+  if (destino) {
+    await supabase.from('lead_stage_history').insert({
+      lead_id: lead.id,
+      de_stage_id: lead.stage_id,
+      para_stage_id: destino,
+      movido_por: null,
+      movido_via: 'perdido',
+    })
+  }
+
+  return { ok: true }
+}
+
+async function abrirGanho(
+  supabase: SupabaseClient,
+  acao: AcaoAutomacao,
+  contexto: ContextoExecucao,
+): Promise<AcaoResultado> {
+  const { data: lead, error: leadErr } = await supabase
+    .from('leads')
+    .select('id, stage_id, funnel_id, status')
+    .eq('id', contexto.lead_id)
+    .maybeSingle()
+  if (leadErr) return { ok: false, erro: leadErr.message }
+  if (!lead) return { ok: false, erro: 'lead não encontrado' }
+  if (lead.status === 'ganho') return { ok: true }
+
+  const { data: etapas, error: etapasErr } = await supabase
+    .from('funnel_stages')
+    .select('id, ordem, resultado')
+    .eq('funnel_id', lead.funnel_id)
+  if (etapasErr) return { ok: false, erro: etapasErr.message }
+
+  const lista = (etapas ?? []) as { id: string; ordem: number; resultado: ResultadoEtapa | null }[]
+  const destino = etapaAoGanhar(lista.find(s => s.id === lead.stage_id) ?? null, lista)
+
+  const valor = Number(acao.params.valor ?? 0)
+  if (valor > 0) {
+    const { error: negErr } = await supabase
+      .from('lead_negotiation')
+      .upsert({ lead_id: lead.id, valor_negociado: valor }, { onConflict: 'lead_id' })
+    if (negErr) return { ok: false, erro: negErr.message }
+  }
+
+  const { error: updErr } = await supabase
+    .from('leads')
+    .update(destino ? { status: 'ganho', stage_id: destino } : { status: 'ganho' })
+    .eq('id', lead.id)
+  if (updErr) return { ok: false, erro: updErr.message }
+
+  if (destino) {
+    await supabase.from('lead_stage_history').insert({
+      lead_id: lead.id,
+      de_stage_id: lead.stage_id,
+      para_stage_id: destino,
+      movido_por: null,
+      movido_via: 'automacao',
+    })
+  }
+
+  return { ok: true }
+}
+
+// ---------------------------------------------------------------------------
+// Mensagem
+// ---------------------------------------------------------------------------
+
+async function enviarModelo(
+  supabase: SupabaseClient,
+  acao: AcaoAutomacao,
+  contexto: ContextoExecucao,
+): Promise<AcaoResultado> {
+  const templateId = String(acao.params.template_id ?? '')
+  if (!templateId) return { ok: false, erro: 'template_id é obrigatório' }
+
+  const { data: conversation, error: convErr } = await supabase
+    .from('wa_conversations')
+    .select('id, wa_phone, conexao_id')
+    .eq('lead_id', contexto.lead_id)
+    .neq('status', 'resolved')
+    .order('last_message_at', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+  if (convErr) return { ok: false, erro: convErr.message }
+  if (!conversation?.wa_phone) return { ok: false, erro: 'lead sem conversa ativa' }
+
+  // Um modelo por vez na janela de 24h, como no motor atual. Sem isso, um
+  // fluxo que roda a cada minuto (48h sem resposta → avisar) manda a mesma
+  // mensagem a cada minuto.
+  const { data: modelo } = await supabase
+    .from('wa_message_templates')
+    .select('template_name')
+    .eq('id', templateId)
+    .maybeSingle()
+  if (!modelo?.template_name) return { ok: false, erro: 'modelo não encontrado' }
+
+  const desde = new Date(Date.now() - JANELA_MODELO_MS).toISOString()
+  const { data: recentes } = await supabase
+    .from('wa_messages')
+    .select('id, template_name')
+    .eq('conversation_id', conversation.id)
+    .eq('direction', 'outbound')
+    .eq('type', 'template')
+    .gte('created_at', desde)
+
+  if ((recentes ?? []).some(m => m.template_name === modelo.template_name)) {
+    return { ok: true, pulado: 'modelo já enviado nas últimas 24h' }
+  }
+
+  const { enviarModeloParaConversa } = await import('../automacoes/enviar-modelo.ts')
+  const resultado = await enviarModeloParaConversa(
+    supabase,
+    contexto.unit_id,
+    { id: conversation.id, wa_phone: conversation.wa_phone, conexao_id: conversation.conexao_id },
+    templateId,
+  )
+
+  if (resultado.kind === 'falhou') return { ok: false, erro: resultado.erro }
+  if (resultado.kind === 'pulado') {
+    // Sem telefone, sem modelo ou sem credenciais: não é erro do fluxo, é
+    // da configuração do modelo. O fluxo segue.
+    return { ok: true }
+  }
+  return { ok: true }
+}
+
+// ---------------------------------------------------------------------------
+// Tags
+// ---------------------------------------------------------------------------
+
+/** A tag do catálogo da unidade (wa_tags) pelo nome. */
+async function tagDaUnidade(
+  supabase: SupabaseClient,
+  unitId: string,
+  nome: string,
+): Promise<{ id: string } | null> {
+  const { data } = await supabase
+    .from('wa_tags')
+    .select('id')
+    .eq('unit_id', unitId)
+    .eq('name', nome)
+    .maybeSingle()
+  return (data as { id: string } | null) ?? null
+}
+
+async function adicionarTag(
+  supabase: SupabaseClient,
+  acao: AcaoAutomacao,
+  contexto: ContextoExecucao,
+): Promise<AcaoResultado> {
+  const nome = String(acao.params.tag ?? '').trim()
+  if (!nome) return { ok: false, erro: 'tag é obrigatória' }
+
+  const tag = await tagDaUnidade(supabase, contexto.unit_id, nome)
+  if (!tag) return { ok: false, erro: `tag "${nome}" não existe nesta unidade` }
+
+  const { error } = await supabase.from('lead_tags').insert({
+    lead_id: contexto.lead_id,
+    tag_id: tag.id,
+    unit_id: contexto.unit_id,
+  })
+  // 23505: a tag já estava no lead — não é erro
+  if (error && error.code !== '23505') return { ok: false, erro: error.message }
+  return { ok: true }
+}
+
+async function removerTag(
+  supabase: SupabaseClient,
+  acao: AcaoAutomacao,
+  contexto: ContextoExecucao,
+): Promise<AcaoResultado> {
+  const nome = String(acao.params.tag ?? '').trim()
+  if (!nome) return { ok: false, erro: 'tag é obrigatória' }
+
+  const tag = await tagDaUnidade(supabase, contexto.unit_id, nome)
+  if (!tag) return { ok: true } // a tag não existe: nada a tirar
+
+  const { error } = await supabase
+    .from('lead_tags')
+    .delete()
+    .eq('lead_id', contexto.lead_id)
+    .eq('tag_id', tag.id)
+  if (error) return { ok: false, erro: error.message }
+  return { ok: true }
+}
+
+// ---------------------------------------------------------------------------
+// Responsável, aviso e tarefa
+// ---------------------------------------------------------------------------
+
+async function atribuir(
+  supabase: SupabaseClient,
+  acao: AcaoAutomacao,
+  contexto: ContextoExecucao,
+): Promise<AcaoResultado> {
+  const usuarioId = String(acao.params.usuario_id ?? '')
+  if (!usuarioId) return { ok: false, erro: 'usuario_id é obrigatório' }
+
+  const { error } = await supabase
+    .from('leads')
+    .update({ responsavel_id: usuarioId })
+    .eq('id', contexto.lead_id)
+  if (error) return { ok: false, erro: error.message }
+  return { ok: true }
+}
+
+async function notificar(
+  supabase: SupabaseClient,
+  acao: AcaoAutomacao,
+  contexto: ContextoExecucao,
+): Promise<AcaoResultado> {
+  const titulo = String(acao.params.titulo ?? 'Automação')
+  const corpo = String(acao.params.corpo ?? '')
+  const usuarioId = acao.params.usuario_id ? String(acao.params.usuario_id) : null
+
+  const { error } = await supabase.from('notifications').insert({
+    unit_id: contexto.unit_id,
+    user_id: usuarioId,
+    type: 'automacao',
+    title: titulo,
+    body: corpo,
+    lead_id: contexto.lead_id,
+  })
+  if (error) return { ok: false, erro: error.message }
+  return { ok: true }
+}
+
+async function criarTarefa(
+  supabase: SupabaseClient,
+  acao: AcaoAutomacao,
+  contexto: ContextoExecucao,
+): Promise<AcaoResultado> {
+  const titulo = String(acao.params.titulo ?? '').trim()
+  if (!titulo) return { ok: false, erro: 'titulo é obrigatório' }
+
+  const { error } = await supabase.from('lead_tasks').insert({
+    lead_id: contexto.lead_id,
+    unit_id: contexto.unit_id,
+    titulo,
+    descricao: String(acao.params.descricao ?? ''),
+    responsavel_id: acao.params.responsavel_id ? String(acao.params.responsavel_id) : null,
+  })
+  if (error) return { ok: false, erro: error.message }
+  return { ok: true }
+}
+
+// ---------------------------------------------------------------------------
+// Espera, ramificação e cascata
+// ---------------------------------------------------------------------------
+
+/**
+ * A espera: o fluxo para aqui e o cron volta depois.
+ *
+ * Quem registra a hora de volta é a engine, na linha de execução que ela
+ * abriu: assim há uma única linha por espera (duas linhas com a mesma hora de
+ * volta fariam o cron retomar o fluxo duas vezes).
+ */
+async function aguardar(acao: AcaoAutomacao): Promise<AcaoResultado> {
+  const horas = Number(acao.params.horas ?? 24)
+  if (!Number.isFinite(horas) || horas <= 0) return { ok: false, erro: 'horas deve ser um número positivo' }
+
+  const reavaliarEm = new Date(Date.now() + horas * 60 * 60 * 1000).toISOString()
+  return { ok: true, aguardando: reavaliarEm }
+}
+
+async function ramificar(
+  supabase: SupabaseClient,
+  acao: AcaoAutomacao,
+  contexto: ContextoExecucao,
+  exec: ContextoAcao,
+): Promise<AcaoResultado> {
+  const ramos = acao.ramos ?? []
+  if (ramos.length === 0) return { ok: false, erro: 'ramificação sem ramos' }
+
+  const escolhido =
+    ramos.find(r => avaliarCondicoes(r.condicoes, contexto)) ??
+    ramos.find(r => r.padrao)
+
+  if (!escolhido) return { ok: true } // nenhum ramo serviu: o fluxo segue sem fazer nada
+
+  return executarAcao(supabase, escolhido.acao, contexto, exec)
+}
+
+async function executarOutroFluxo(
+  supabase: SupabaseClient,
+  acao: AcaoAutomacao,
+  contexto: ContextoExecucao,
+  exec: ContextoAcao,
+): Promise<AcaoResultado> {
+  const fluxoId = String(acao.params.fluxo_id ?? '')
+  if (!fluxoId) return { ok: false, erro: 'fluxo_id é obrigatório' }
+
+  const { data: fluxo, error } = await supabase
+    .from('automacao_fluxos')
+    .select('*')
+    .eq('id', fluxoId)
+    .eq('ativo', true)
+    .eq('unit_id', contexto.unit_id)
+    .maybeSingle()
+  if (error) return { ok: false, erro: error.message }
+  if (!fluxo) return { ok: false, erro: `fluxo ${fluxoId} não encontrado` }
+
+  // Importação dinâmica: a engine chama as ações e as ações chamam a engine.
+  const { executarFluxo } = await import('./engine.ts')
+  const resultado = await executarFluxo(supabase, fluxo, contexto, exec.gatilho, {
+    profundidade: exec.profundidade + 1,
+    ignorarGatilho: true,
+  })
+
+  if (!resultado.ok) return { ok: false, erro: resultado.motivo }
+  return { ok: true }
+}

@@ -720,6 +720,164 @@ export interface AutomationRunComLead extends AutomationRun {
   lead_nome: string | null
 }
 
+// ---- Motor de automação V2.0 (migração 159) ---------------------------------
+// O fluxo tem três partes: o gatilho (o evento que o faz rodar), as condições
+// (filtros, encadeadas por AND/OR) e as ações (o que ele faz). Tudo isso mora
+// em `automacao_fluxos.definicao` (jsonb); o gatilho é também uma coluna
+// gerada (`automacao_fluxos.gatilho`) para o cron filtrar sem varrer o jsonb.
+
+/** O evento que dispara o fluxo. */
+export type TriggerAutomacao =
+  | 'mensagem_recebida'
+  | 'etapa_movida'
+  | 'orcamento_criado'
+  | 'orcamento_enviado'
+  | 'orcamento_visualizado'
+  | 'orcamento_aceito'
+  | 'orcamento_recusado'
+  | 'orcamento_expirado'
+  | 'orcamento_em_analise'
+  | 'data_chegou'
+  | 'data_dia_anterior'
+  | 'lead_criado'
+  | 'lead_arquivado'
+  | 'lead_desarquivado'
+  | 'lead_verificado'
+  | 'compareceu_sim'
+  | 'compareceu_nao'
+  | 'tarefa_criada'
+  | 'tarefa_concluida'
+
+export type TipoCondicaoAutomacao =
+  | 'etapa_eq'
+  | 'etapa_in'
+  | 'funil_eq'
+  | 'valor_gt'
+  | 'valor_lt'
+  | 'campo_eq'
+  | 'campo_gt'
+  | 'campo_lt'
+  | 'tempo_parado_dias'
+  | 'sem_resposta_paciente_horas'
+  | 'sem_resposta_atendente_horas'
+  | 'sem_tarefa_pendente'
+  | 'orcamento_status'
+  | 'campanha_eq'
+  | 'usuario_eq'
+  | 'tag_presente'
+
+export type TipoAcaoAutomacao =
+  | 'mover_etapa'
+  | 'marcar_perdido'
+  | 'enviar_modelo'
+  | 'adicionar_tag'
+  | 'remover_tag'
+  | 'atribuir'
+  | 'notificar'
+  | 'abrir_ganho'
+  | 'abrir_perdido'
+  | 'criar_tarefa'
+  | 'aguardar'
+  | 'ramificar'
+  | 'executar_fluxo'
+
+export interface CondicaoAutomacao {
+  tipo: TipoCondicaoAutomacao
+  valor: string | number | string[]
+  /** Como esta condição se combina com a ANTERIOR (default AND). A primeira não usa. */
+  logica?: 'AND' | 'OR'
+  /** Campo do lead comparado (campo_eq, campo_gt, campo_lt) */
+  campo?: string
+  /** Etapa da regra por tempo (tempo_parado_dias): só conta na etapa dada */
+  etapa_id?: string
+}
+
+export interface AcaoAutomacao {
+  tipo: TipoAcaoAutomacao
+  params: Record<string, unknown>
+  /** Ramos da ação `ramificar`: o primeiro que satisfizer manda. */
+  ramos?: RamoAutomacao[]
+}
+
+export interface RamoAutomacao {
+  condicoes: CondicaoAutomacao[]
+  acao: AcaoAutomacao
+  /** Ramo do fim: usado quando nenhum outro serve */
+  padrao?: boolean
+}
+
+export interface ConfigFluxoAutomacao {
+  /** Quantas vezes o mesmo fluxo pode rodar para o mesmo lead antes de ser cortado */
+  loop_max: number
+  /** Quando true, o fluxo não espera trava: dois workers rodam o mesmo fluxo */
+  paralelo: boolean
+}
+
+export interface DefinicaoFluxoAutomacao {
+  trigger: TriggerAutomacao
+  condicoes: CondicaoAutomacao[]
+  acoes: AcaoAutomacao[]
+  config: ConfigFluxoAutomacao
+}
+
+export interface AutomacaoFluxo {
+  id:              string
+  unit_id:         string
+  nome:            string
+  ativo:           boolean
+  definicao:       DefinicaoFluxoAutomacao
+  /** Coluna gerada: o gatilho da definição */
+  gatilho:         TriggerAutomacao
+  versao:          number
+  criado_por:      string | null
+  criado_em:       string
+  atualizado_em:   string
+  /** De onde veio o fluxo (a regra do motor atual); null quando o gestor criou */
+  origem:          'wa_timed_automations' | 'quote_automations' | 'arquivamento' | null
+  origem_id:       string | null
+}
+
+export type ResultadoExecucaoAutomacao =
+  | 'executando'
+  | 'sucesso'
+  | 'pulado'
+  | 'falhou'
+  | 'loop_detectado'
+  | 'aguardando'
+
+export interface AutomacaoExecucao {
+  id:              string
+  fluxo_id:        string | null
+  unit_id:         string
+  lead_id:         string | null
+  conversation_id: string | null
+  gatilho:         string
+  resultado:       ResultadoExecucaoAutomacao
+  erro:            string | null
+  contexto:        Record<string, unknown> | null
+  tipo_agente:     'fluxo' | 'monitor' | 'assistente' | null
+  tokens_input:    number | null
+  tokens_output:   number | null
+  custo_estimado:  number | null
+  /** Nível dentro da cascata: 0 é o fluxo disparado pelo evento */
+  profundidade:    number
+  iniciado_em:     string
+  finalizado_em:   string | null
+}
+
+export interface AutomacaoLock {
+  lead_id:   string
+  fluxo_id:  string
+  expira_em: string
+}
+
+/** Feature flag por unidade (migração 159): AUTOMACAO_V2_ATIVA liga o motor novo */
+export interface UnitFeature {
+  unit_id: string
+  flag:    string
+  ativo:   boolean
+}
+
 /** Onde a tag é aplicada (wa_tags.tipo, migração 133): no cliente (lead_tags) ou na conversa. */
 export type TipoTag = 'lead' | 'conversa'
 

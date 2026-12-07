@@ -4,6 +4,7 @@ import { createClient }             from '@supabase/supabase-js'
 import { runAutoAssign }            from '../auto-assign/route'
 import { isValidVerifyToken }       from '@/lib/whatsapp/credentials'
 import { runWaAutomation }          from '@/lib/whatsapp/automation'
+import { despacharEvento }          from '@/lib/automacoes-v2'
 import { buscarConversaPorTelefone, buscarLeadPorTelefone } from '@/lib/whatsapp/telefone'
 import { formatarTelefone, normalizarWaPhone, variantesTelefone } from '@/lib/telefone'
 import { resumoErro } from '@/lib/log-seguro'
@@ -432,6 +433,27 @@ async function handleInboundMessage(value: WAValue, msg: WAMessage) {
     await runWaAutomation(supabase, 'inbound_message', unitId, conv.id)
   } catch (e) {
     console.error('[WA webhook] runWaAutomation inbound falhou:', e)
+  }
+
+  // 4d. Motor de automação V2.0 — só nas unidades com a flag ligada; com a flag
+  // desligada o despacho não faz nada e o motor atual segue dono do evento.
+  try {
+    const { data: conversa } = await supabase
+      .from('wa_conversations')
+      .select('lead_id')
+      .eq('id', conv.id)
+      .maybeSingle()
+
+    if (conversa?.lead_id) {
+      await despacharEvento(supabase, {
+        gatilho: 'mensagem_recebida',
+        unit_id: unitId,
+        lead_id: conversa.lead_id,
+        conversation_id: conv.id,
+      })
+    }
+  } catch (e) {
+    console.error('[WA webhook] motor de automação V2.0 falhou:', e)
   }
 
   // 5. Tenta auto-distribuir — re-fetch para ter queue_id e assigned_to atualizados
