@@ -12,7 +12,7 @@ export default async function CriarFluxoPage() {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) redirect('/login')
 
-  const { data: profile } = await buscarPerfil(supabase, user.id, 'unit_id,perfil,nome')
+  const { data: profile } = await buscarPerfil(supabase, user.id, 'unit_id,perfil,full_name')
   if (!profile) redirect('/login')
   if (profile.perfil === 'atendente') redirect('/funil')
 
@@ -22,13 +22,13 @@ export default async function CriarFluxoPage() {
     supabase.from('funnel_stages').select('id, nome, funnel_id').order('ordem'),
     supabase.from('funnels').select('id, nome').eq('objeto', 'negocio'),
     supabase.from('wa_message_templates').select('id, name').eq('unit_id', unitId).eq('ativo', true).order('name'),
-    supabase.from('profiles').select('id, nome').eq('unit_id', unitId).order('nome'),
+    supabase.from('profiles').select('id, full_name').eq('unit_id', unitId).order('full_name'),
   ])
 
   const stages = (stagesRes.data ?? []) as unknown as FunnelStage[]
   const funnels = (funnelsRes.data ?? []) as { id: string; nome: string }[]
   const templates = (templatesRes.data ?? []) as { id: string; name: string }[]
-  const usuarios = (usuariosRes.data ?? []).map(u => ({ id: (u as { id: string }).id, nome: (u as { nome: string }).nome }))
+  const usuarios = (usuariosRes.data ?? []).map(u => ({ id: (u as { id: string }).id, nome: (u as { full_name: string }).full_name }))
 
   return (
     <FluxosClient
