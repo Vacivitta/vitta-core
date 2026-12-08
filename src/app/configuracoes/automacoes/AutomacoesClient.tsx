@@ -2,7 +2,8 @@
 
 import { useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
-import type { Profile, AutomationTrigger, AutomationRunComLead, AutomationRunResultado } from '@/types/database'
+import FluxosClient from '@/app/configuracoes/automacoes/criar-fluxo/FluxosClient'
+import type { FunnelStage, Profile, AutomationTrigger, AutomationRunComLead, AutomationRunResultado } from '@/types/database'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -43,6 +44,11 @@ interface Props {
   templates: WaTemplate[]; initialTimedAutomations: TimedAutomation[]; funnels: Funnel[]
   execucoes: AutomationRunComLead[]; falhas: AutomationRunComLead[]
   motivos: MotivoPerda[]
+  fluxosV2: { id: string; nome: string; ativo: boolean; gatilho: string }[]
+  v2Stages: FunnelStage[]
+  v2Funnels: { id: string; nome: string }[]
+  v2Templates: { id: string; name: string }[]
+  v2Usuarios: { id: string; nome: string }[]
 }
 
 // ── Config ────────────────────────────────────────────────────────────────────
@@ -81,6 +87,15 @@ const TIMED_ACTIONS = [
   { key: 'move_stage',    label: 'Mover para etapa' },
   { key: 'mark_lost',     label: 'Marcar perdido' },
 ]
+
+const TRIGGER_LABELS_V2: Record<string, string> = {
+  mensagem_recebida: 'Mensagem recebida',
+  etapa_movida: 'Etapa movida',
+  data_chegou: 'Data chegou',
+  data_dia_anterior: 'Dia anterior à data',
+  lead_criado: 'Lead criado',
+  lead_verificado: 'Verificação periódica',
+}
 
 type ActionType = 'none' | 'move_stage' | 'send_template' | 'archive'
 type RowState = { action: ActionType; stage_id: string; template_id: string }
@@ -128,10 +143,11 @@ function textoDetalhe(detalhe: Record<string, unknown> | null, chave: string): s
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
-export default function AutomacoesClient({
-  currentUser, stages, initialQuoteAutomations, initialWaAutomations, templates, initialTimedAutomations, funnels,
-  execucoes, falhas, motivos,
-}: Props) {
+export default function AutomacoesClient(props: Props) {
+  const { currentUser, stages, initialQuoteAutomations, initialWaAutomations, templates, initialTimedAutomations, funnels,
+    execucoes, falhas, motivos, v2Stages, v2Funnels, v2Templates, v2Usuarios } = props
+  const fluxosV2 = props.fluxosV2
+  const [aba, setAba] = useState<'v1' | 'v2'>('v1')
   const supabase = createClient()
   const unitId   = currentUser.unit_id ?? ''
 
@@ -283,12 +299,26 @@ export default function AutomacoesClient({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden' }}>
-      <header style={{ background: '#fff', borderBottom: '1px solid #F1EFE5', padding: '18px 28px', flexShrink: 0 }}>
-        <h1 style={{ fontSize: 18, fontWeight: 800, color: '#25402C', margin: 0, letterSpacing: '-0.02em' }}>Automações</h1>
-        <p style={{ fontSize: 12, color: '#9AA79C', margin: '3px 0 0' }}>Configure ações automáticas com base em eventos e condições de tempo</p>
-      </header>
+      {/* ── Tab switcher ─────────────────────────────────────────── */}
+      <div style={{ display: 'flex', gap: 0, borderBottom: '1px solid #F1EFE5', background: '#fff', flexShrink: 0, padding: '0 28px' }}>
+        {([
+          ['v1', 'Configurar automações'],
+          ['v2', 'Fluxos V2'],
+        ] as const).map(([key, label]) => (
+          <button key={key} onClick={() => setAba(key)} style={{
+            padding: '14px 20px', fontSize: 13, fontWeight: aba === key ? 700 : 500, border: 'none', borderBottom: aba === key ? '2px solid #25402C' : '2px solid transparent',
+            background: 'transparent', color: aba === key ? '#25402C' : '#9AA79C', cursor: 'pointer', whiteSpace: 'nowrap',
+          }}>{label}</button>
+        ))}
+      </div>
 
-      <main style={{ flex: 1, overflowY: 'auto', padding: '28px 28px' }}>
+      {aba === 'v1' && (
+        <>
+          <header style={{ background: '#fff', borderBottom: '1px solid #F1EFE5', padding: '18px 28px', flexShrink: 0 }}>
+            <h1 style={{ fontSize: 18, fontWeight: 800, color: '#25402C', margin: 0, letterSpacing: '-0.02em' }}>Automações</h1>
+            <p style={{ fontSize: 12, color: '#9AA79C', margin: '3px 0 0' }}>Configure ações automáticas com base em eventos e condições de tempo</p>
+          </header>
+          <main style={{ flex: 1, overflowY: 'auto', padding: '28px 28px' }}>
         <div style={{ maxWidth: 700, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 32 }}>
 
           {error && (
@@ -592,8 +622,41 @@ export default function AutomacoesClient({
             execucoes={execucoes} falhas={falhas} stages={stages} templates={templates}
             timedAutos={timedAutos} conditionLabel={conditionLabel} actionLabel={actionLabel}
           />
+
+          {fluxosV2.length > 0 && (
+            <div style={{ marginTop: 32 }}>
+              <h2 style={{ fontSize: 15, fontWeight: 800, color: '#25402C', margin: '0 0 4px' }}>Fluxos V2</h2>
+              <p style={{ fontSize: 11, color: '#9AA79C', margin: '0 0 12px' }}>Criados no editor V2. Edite em <a href="/configuracoes/automacoes/criar-fluxo" style={{ color: '#2563EB' }}>Fluxos de Automação</a></p>
+              <div style={{ background: '#fff', border: '1px solid #F1EFE5', borderRadius: 12, overflow: 'hidden' }}>
+                {fluxosV2.map((f, i) => (
+                  <div key={f.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 14px', borderTop: i === 0 ? 'none' : '1px solid #FBFAF4' }}>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <p style={{ fontSize: 13, fontWeight: 600, color: '#25402C', margin: 0 }}>{f.nome}</p>
+                      <p style={{ fontSize: 11, color: '#9AA79C', margin: '2px 0 0' }}>{TRIGGER_LABELS_V2[f.gatilho] ?? f.gatilho}</p>
+                    </div>
+                    <span style={{ padding: '3px 10px', borderRadius: 6, fontSize: 11, fontWeight: 600, background: f.ativo ? '#E8F7EE' : '#F1F5F9', color: f.ativo ? '#1D9E75' : '#71856F' }}>
+                      {f.ativo ? 'Ativo' : 'Inativo'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       </main>
+      </>
+    )}
+    {aba === 'v2' && (
+      <main style={{ flex: 1, overflowY: 'auto' }}>
+        <FluxosClient
+          currentUser={currentUser}
+          stages={v2Stages}
+          funnels={v2Funnels}
+          templates={v2Templates}
+          usuarios={v2Usuarios}
+        />
+      </main>
+    )}
     </div>
   )
 }

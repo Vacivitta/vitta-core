@@ -1,7 +1,7 @@
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import AutomacoesClient from '../AutomacoesClient'
-import type { AutomationRun, AutomationRunComLead, Profile } from '@/types/database'
+import type { AutomationRun, AutomationRunComLead, Profile, FunnelStage } from '@/types/database'
 import { buscarPerfil } from '@/lib/supabase/perfil'
 
 const COLUNAS_EXECUCAO = 'id, unit_id, origem, automation_id, gatilho, acao, lead_id, conversation_id, resultado, motivo, detalhe, criado_em, leads(nome, sobrenome)'
@@ -41,6 +41,8 @@ export default async function ConfigurarAutomacoesPage() {
     { data: execucoes },
     { data: falhas },
     { data: motivos },
+    { data: fluxosV2 },
+    { data: usuarios },
   ] = await Promise.all([
     supabase
       .from('funnel_stages')
@@ -91,9 +93,24 @@ export default async function ConfigurarAutomacoesPage() {
       .eq('unit_id', unitId)
       .eq('ativo', true)
       .order('ordem'),
+    supabase
+      .from('automacao_fluxos')
+      .select('id, nome, ativo, gatilho, definicao')
+      .eq('unit_id', unitId)
+      .order('nome'),
+    supabase
+      .from('profiles')
+      .select('id, full_name')
+      .eq('unit_id', unitId)
+      .order('full_name'),
   ])
 
   const normalizedStages = (stages ?? []).map(s => ({
+    ...s,
+    funnels: Array.isArray(s.funnels) ? (s.funnels[0] ?? null) : s.funnels,
+  }))
+
+  const v2Stages = (stages ?? []).map(s => ({
     ...s,
     funnels: Array.isArray(s.funnels) ? (s.funnels[0] ?? null) : s.funnels,
   }))
@@ -110,6 +127,11 @@ export default async function ConfigurarAutomacoesPage() {
       execucoes={(execucoes ?? []).map(paraExecucao)}
       falhas={(falhas ?? []).map(paraExecucao)}
       motivos={motivos ?? []}
+      fluxosV2={(fluxosV2 ?? []) as { id: string; nome: string; ativo: boolean; gatilho: string; definicao: Record<string, unknown> }[]}
+      v2Stages={v2Stages as unknown as FunnelStage[]}
+      v2Funnels={(funnels ?? []) as { id: string; nome: string }[]}
+      v2Templates={(templates ?? []).map(t => ({ id: t.id, name: t.name })) as { id: string; name: string }[]}
+      v2Usuarios={(usuarios ?? []).map(u => ({ id: u.id, nome: (u as { full_name: string }).full_name }))}
     />
   )
 }

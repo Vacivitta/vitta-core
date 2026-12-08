@@ -124,6 +124,11 @@ export default function FluxosClient({
   const [definicao, setDefinicao] = useState<EditorDefinicao>(definicaoVazia())
   const [nomeFluxo, setNomeFluxo] = useState('')
   const [ativo, setAtivo] = useState(true)
+  const [sujo, setSujo] = useState(false)
+  const [execDialogOpen, setExecDialogOpen] = useState(false)
+  const [execLeadId, setExecLeadId] = useState('')
+  const [executando, setExecutando] = useState(false)
+  const [execResultado, setExecResultado] = useState<string | null>(null)
 
   // ── Load flows ─────────────────────────────────────────────────────────────
   const carregarFluxos = useCallback(async () => {
@@ -138,15 +143,18 @@ export default function FluxosClient({
 
   // ── CRUD ───────────────────────────────────────────────────────────────────
   function novoFluxo() {
+    if (sujo && !confirm('Descarta alterações não salvas?')) return
     setEditandoId('__new__')
     setNomeFluxo('')
     setAtivo(true)
     setDefinicao(definicaoVazia())
     setSalvo(false)
     setErro('')
+    setSujo(false)
   }
 
   function editarFluxo(fluxo: AutomacaoFluxo) {
+    if (sujo && !confirm('Descarta alterações não salvas?')) return
     setEditandoId(fluxo.id)
     setNomeFluxo(fluxo.nome)
     setAtivo(fluxo.ativo)
@@ -172,11 +180,35 @@ export default function FluxosClient({
     })
     setSalvo(false)
     setErro('')
+    setSujo(false)
   }
 
   async function salvar() {
-    if (!nomeFluxo.trim() || !definicao.trigger) {
-      setErro('Nome e gatilho são obrigatórios')
+    // Validações
+    if (!nomeFluxo.trim()) {
+      setErro('Nome do fluxo é obrigatório')
+      return
+    }
+    if (!definicao.trigger) {
+      setErro('Selecione um gatilho')
+      return
+    }
+
+    // Validar condições preenchidas
+    const condVazia = definicao.condicoes.find(c => !c.valor.trim())
+    if (condVazia) {
+      setErro('Preencha todos os campos das condições')
+      return
+    }
+
+    // Validar ações preenchidas
+    const acaoVazia = definicao.acoes.find(a => {
+      if (a.tipo === 'mover_etapa') return !a.params.etapa_id
+      if (a.tipo === 'enviar_modelo') return !a.params.template_id
+      return false
+    })
+    if (acaoVazia) {
+      setErro('Preencha todos os campos das ações')
       return
     }
 
@@ -224,6 +256,7 @@ export default function FluxosClient({
       setErro(json.error ?? 'Erro ao salvar')
     } else {
       setSalvo(true)
+      setSujo(false)
       await carregarFluxos()
       if (editandoId === '__new__' && json.fluxo?.id) {
         setEditandoId(json.fluxo.id)
@@ -239,6 +272,35 @@ export default function FluxosClient({
     if (res.ok) {
       novoFluxo()
       await carregarFluxos()
+    }
+  }
+
+  async function executarManual() {
+    if (!execLeadId.trim() || !editandoId || editandoId === '__new__') return
+    setExecutando(true)
+    setExecResultado(null)
+    try {
+      const res = await fetch('/api/automacoes-v2/executar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          gatilho: definicao.trigger,
+          lead_id: execLeadId.trim(),
+          unit_id: currentUser.unit_id,
+          dados_extras: { origem: 'manual', fluxo_id: editandoId },
+        }),
+      })
+      const json = await res.json()
+      if (res.ok) {
+        const acoes = json.execucoes?.flatMap((e: { acoes?: string[] }) => e.acoes ?? []) ?? []
+        setExecResultado(acoes.length > 0 ? `Executado: ${acoes.join(', ')}` : 'Executado (sem ações)')
+      } else {
+        setExecResultado(`Erro: ${json.error ?? 'falhou'}`)
+      }
+    } catch {
+      setExecResultado('Erro de conexão')
+    } finally {
+      setExecutando(false)
     }
   }
 
@@ -340,27 +402,78 @@ export default function FluxosClient({
               salvando={salvando}
               erro={erro}
               salvo={salvo}
+              sujo={sujo}
               stages={stages}
               funnels={funnels}
               templates={templates}
               usuarios={usuarios}
-              onNomeChange={setNomeFluxo}
-              onAtivoChange={setAtivo}
-              onDefinicaoChange={setDefinicao}
+              onNomeChange={(v) => { setSujo(true); setNomeFluxo(v) }}
+              onAtivoChange={(v) => { setSujo(true); setAtivo(v) }}
+              onDefinicaoChange={(d) => { setSujo(true); setDefinicao(d) }}
               onSalvar={salvar}
-              onExcluir={() => excluir(editandoId)}
+              onExcluir={() => excluir(editandoId!)}
               onCancelar={novoFluxo}
+              podeExecutar={!!editandoId && editandoId !== '__new__'}
+              onExecutar={() => setExecDialogOpen(true)}
+              onDirty={() => setSujo(true)}
             />
           ) : (
             <EmptyState onNovo={novoFluxo} fluxos={fluxos} onEditar={editarFluxo} />
           )}
         </div>
       </main>
+
+      {execDialogOpen && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
+          <div style={{ background: '#fff', borderRadius: 14, padding: 24, width: 420, maxWidth: '90vw', boxShadow: '0 20px 60px rgba(0,0,0,0.15)' }}>
+            <h3 style={{ margin: '0 0 16px', fontSize: 16, fontWeight: 700, color: '#25402C' }}>Executar fluxo manualmente</h3>
+            <p style={{ margin: '0 0 12px', fontSize: 12, color: '#9AA79C' }}>Selecione um lead para testar este fluxo.</p>
+
+            <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#71856F', marginBottom: 4 }}>
+              Lead
+              <select
+                value={execLeadId}
+                onChange={e => setExecLeadId(e.target.value)}
+                style={{ width: '100%', marginTop: 4, padding: '8px 10px', fontSize: 13, borderRadius: 8, border: '1px solid #EBE7DA', background: '#FBFAF4', color: '#25402C' }}
+              >
+                <option value="">Selecione um lead...</option>
+                {usuarios.map(u => (
+                  <option key={u.id} value={u.id}>{u.nome}</option>
+                ))}
+              </select>
+            </label>
+
+            {execResultado && (
+              <div style={{
+                marginTop: 12, padding: '8px 12px', borderRadius: 8, fontSize: 12,
+                background: execResultado.startsWith('Erro') ? '#FEF2F2' : '#E8F7EE',
+                color: execResultado.startsWith('Erro') ? '#DC2626' : '#1D9E75',
+                border: `1px solid ${execResultado.startsWith('Erro') ? '#FECACA' : '#A7F3D0'}`,
+              }}>
+                {execResultado}
+              </div>
+            )}
+
+            <div style={{ display: 'flex', gap: 8, marginTop: 20, justifyContent: 'flex-end' }}>
+              <button onClick={() => { setExecDialogOpen(false); setExecResultado(null) }} style={{
+                padding: '8px 16px', fontSize: 13, fontWeight: 600, borderRadius: 9, border: '1px solid #EBE7DA', background: '#fff', color: '#71856F', cursor: 'pointer',
+              }}>
+                Fechar
+              </button>
+              <button onClick={executarManual} disabled={!execLeadId || executando} style={{
+                padding: '8px 16px', fontSize: 13, fontWeight: 700, borderRadius: 9, border: 'none',
+                background: (!execLeadId || executando) ? '#9AA79C' : '#2563EB', color: '#fff', cursor: (!execLeadId || executando) ? 'wait' : 'pointer',
+                opacity: (!execLeadId || executando) ? 0.7 : 1,
+              }}>
+                {executando ? 'Executando...' : 'Executar'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
-
-// ── Empty state ──────────────────────────────────────────────────────────────
 
 function EmptyState({ onNovo, fluxos, onEditar }: {
   onNovo: () => void
@@ -400,10 +513,11 @@ function EmptyState({ onNovo, fluxos, onEditar }: {
 // ── Flow Editor ──────────────────────────────────────────────────────────────
 
 function FlowEditor({
-  definicao, nomeFluxo, ativo, salvando, erro, salvo,
+  definicao, nomeFluxo, ativo, salvando, erro, salvo, sujo,
   stages, funnels, templates, usuarios,
   onNomeChange, onAtivoChange, onDefinicaoChange,
   onSalvar, onExcluir, onCancelar,
+  podeExecutar, onExecutar, onDirty,
 }: {
   definicao: EditorDefinicao
   nomeFluxo: string
@@ -411,6 +525,7 @@ function FlowEditor({
   salvando: boolean
   erro: string
   salvo: boolean
+  sujo: boolean
   stages: FunnelStage[]
   funnels: { id: string; nome: string }[]
   templates: { id: string; name: string }[]
@@ -421,12 +536,17 @@ function FlowEditor({
   onSalvar: () => void
   onExcluir: () => void
   onCancelar: () => void
+  podeExecutar: boolean
+  onExecutar: () => void
+  onDirty: () => void
 }) {
   function updateTrigger(trigger: TriggerAutomacao) {
+    onDirty()
     onDefinicaoChange({ ...definicao, trigger })
   }
 
   function addCondicao() {
+    onDirty()
     const nova: EditorCondicao = {
       id: novoId(),
       tipo: 'etapa_eq',
@@ -437,6 +557,7 @@ function FlowEditor({
   }
 
   function updateCondicao(id: string, patch: Partial<EditorCondicao>) {
+    onDirty()
     onDefinicaoChange({
       ...definicao,
       condicoes: definicao.condicoes.map(c => c.id === id ? { ...c, ...patch } : c),
@@ -444,6 +565,7 @@ function FlowEditor({
   }
 
   function removeCondicao(id: string) {
+    onDirty()
     onDefinicaoChange({
       ...definicao,
       condicoes: definicao.condicoes.filter(c => c.id !== id),
@@ -451,6 +573,7 @@ function FlowEditor({
   }
 
   function addAcao() {
+    onDirty()
     const nova: EditorAcao = {
       id: novoId(),
       tipo: 'mover_etapa',
@@ -460,6 +583,7 @@ function FlowEditor({
   }
 
   function updateAcao(id: string, patch: Partial<EditorAcao>) {
+    onDirty()
     onDefinicaoChange({
       ...definicao,
       acoes: definicao.acoes.map(a => a.id === id ? { ...a, ...patch } : a),
@@ -467,6 +591,7 @@ function FlowEditor({
   }
 
   function removeAcao(id: string) {
+    onDirty()
     onDefinicaoChange({
       ...definicao,
       acoes: definicao.acoes.filter(a => a.id !== id),
@@ -496,6 +621,14 @@ function FlowEditor({
               border: '1px solid #EBE7DA', background: '#FBFAF4', outline: 'none', color: '#25402C',
             }}
           />
+          {sujo && (
+            <span style={{
+              fontSize: 11, fontWeight: 600, color: '#F59E0B', background: '#FEF3C7',
+              padding: '3px 10px', borderRadius: 6, whiteSpace: 'nowrap',
+            }}>
+              Não salvo
+            </span>
+          )}
           <button onClick={() => onAtivoChange(!ativo)} style={{
             padding: '6px 14px', fontSize: 12, fontWeight: 600, borderRadius: 8,
             border: '1px solid', cursor: 'pointer', transition: 'all 0.15s',
@@ -873,6 +1006,14 @@ function FlowEditor({
       )}
 
       <div style={{ display: 'flex', gap: 8, paddingTop: 8 }}>
+        {podeExecutar && (
+          <button onClick={onExecutar} style={{
+            padding: '10px 20px', fontSize: 13, fontWeight: 700, borderRadius: 9, border: 'none',
+            background: '#2563EB', color: '#fff', cursor: 'pointer',
+          }}>
+            ▶ Executar
+          </button>
+        )}
         <button onClick={onSalvar} disabled={salvando} style={{
           padding: '10px 24px', fontSize: 13, fontWeight: 700, borderRadius: 9, border: 'none',
           background: salvando ? '#9AA79C' : '#1D9E75', color: '#fff', cursor: salvando ? 'wait' : 'pointer',
