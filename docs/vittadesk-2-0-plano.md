@@ -6,13 +6,13 @@
 
 ```
 P1 (Fatias 1-5) ──▶ Virada ──▶ V2.0-A ──▶ V2.0-B ──▶ V2.0-C ──▶ V2.0-D ──▶ V2.0-E ──▶ V2.0-F
-                   (Itu+Salto)         (motor)    (monitor)  (campanha) (orc.inter) (dashboard+IA) (integração)
+                   (Itu+Salto)         (motor)    (agentes)  (campanha) (orc.inter) (dashboard+IA) (integração)
 ```
 
 | Fase | Entregue | Para quem | Tempo (1 dev) |
 |------|----------|-----------|---------------|
 | **V2.0-A** | Motor de automação n8n-like | Gestor/Admin | 3 semanas |
-| **V2.0-B** | Agente Monitor + base de conhecimento | Gestor/Admin | 4 semanas |
+| **V2.0-B** | Agentes de IA configuráveis (Monitor) + modelos compartilhados | Gestor/Admin | 4 semanas |
 | **V2.0-D** | Página de orçamento interativa | Paciente (público) | 2 semanas |
 | **V2.0-C** | Rastreamento Meta + dashboard de campanhas | Gestor | 3 semanas |
 | **V2.0-E** | Agente Assistente + Dashboard 2.0 completo | Todos | 4 semanas |
@@ -400,7 +400,7 @@ Migração:
 - [x] Lead arquivado não entra em fluxo; negócio ganho não muda de etapa; um modelo por vez em 24 h
 - [ ] Regras de tempo existentes rodam no motor novo (falta rodar o script A5 no Teste e ligar a flag)
 - [ ] Regras de orçamento existentes rodam no motor novo (idem)
-- [ ] Tela de edição de fluxos funciona (V2.0-B)
+- [ ] Tela de edição de fluxos funciona
 - [x] Feature flag funciona (por unidade, em `unit_features`)
 - [x] Testes passam (engine, lock, condições, migração, tipos; e o teste de banco)
 - [ ] Validado no Teste: fluxo de ponta a ponta (mensagem → condição → ação)
@@ -409,215 +409,236 @@ Migração:
 
 ---
 
-# V2.0-B: Agente Monitor + Base de Conhecimento
+# V2.0-B: Agentes de IA configuráveis (Monitor) + modelos compartilhados
+
+> **Revisado em 08/12/2026.** A versão anterior tratava a "base de conhecimento" como documentos soltos da clínica, o compartilhamento como cópia de documento por documento e o agente como alguém que só pontua e grava. O entendimento correto está abaixo:
+> - a base de conhecimento é **a configuração do agente**;
+> - compartilhar é **reaproveitar um agente aprovado** em outras unidades;
+> - o agente **age** pelo motor V2.0-A, com autonomia controlada.
 
 ## Objetivo
 
-Assistência inteligente para a equipe. O agente monitor analisa conversas, pontua e alerta. A base de conhecimento alimenta o agente assistente (V2.0-E).
+Dar à equipe uma camada de inteligência configurável. Cada unidade monta seus agentes de IA como se monta um agente em qualquer plataforma: papel, instruções, regras, conhecimento e ações permitidas.
+- O **Monitor** (esta fase) observa o atendimento, aponta problemas e corrige o que tiver permissão para corrigir.
+- O **Assistente** (V2.0-E) usa a mesma configuração para sugerir respostas.
+
+Um agente aprovado numa unidade vira um modelo que as outras adotam sem refazer o trabalho.
+
+## Os três conceitos
+
+### 1. Base de conhecimento = configuração do agente
+
+Não é um repositório de documentos da clínica. É o que define o agente e o que ele consulta a cada execução:
+
+| Parte | O que é | Exemplo |
+|-------|---------|---------|
+| Identidade | Tipo (monitor, assistente), nome, papel, tom de voz | "Supervisor de qualidade do atendimento da clínica" |
+| Instruções | O prompt do sistema: como o agente pensa e responde | "Analise a conversa do ponto de vista do paciente…" |
+| Regras | O que sempre fazer, o que nunca fazer, quando escalar para uma pessoa, e a gravidade de cada uma | "Nunca informar preço diferente da tabela" (alta) |
+| Conhecimento | Material que o agente consulta: protocolos, procedimentos, perguntas frequentes, políticas | Protocolo de intervalo entre doses da vacina X |
+| Ações permitidas | Quais ações do motor ele pode usar e com que autonomia (conceito 3) | `adicionar_tag`: executar; `mover_etapa`: sugerir |
+| Funcionamento | Janela de horário, intervalo entre análises, quantas mensagens lê, limite de custo | 8h–18h, a cada 15 min, últimas 20 mensagens |
+
+**Dados que já existem no banco não viram texto copiado.** Preços (produtos), horário de atendimento (`horarios_atendimento`), etapas e motivos de perda do funil, nome da unidade e responsáveis: o agente os lê na hora, como contexto montado pelo servidor ou como ferramenta de consulta. Assim não nasce uma segunda fonte da verdade que fica desatualizada quando o preço muda.
+
+### 2. Compartilhar = reaproveitar um agente aprovado
+
+Quando uma unidade monta e aprova um agente, ele pode virar um **modelo** que outras unidades adotam:
+
+- **Vai junto:** o agente inteiro (identidade, instruções, regras, conhecimento, ações permitidas e níveis de autonomia), e não documento por documento.
+- **Fica com cada unidade:** preço, horário, nome da clínica e responsáveis. Esses dados vêm sempre da unidade que adotou, por variáveis nas instruções (`{{unidade.nome}}`, `{{unidade.horario}}`) ou pelas ferramentas de consulta.
+- **Ajustes locais:** a unidade que adota pode sobrepor pontos permitidos pelo modelo (por exemplo: tom, janela, ligar ou desligar uma regra, reduzir a autonomia de uma ação). A sobreposição não altera o modelo de origem.
+- **Versões:** uma versão nova do modelo não muda sozinha o agente de quem adotou. A unidade vê "nova versão disponível", compara e aceita ou não.
+- **Quem pode:** só gestor/admin cria, aprova, compartilha e adota. Só se adota modelo aprovado. O alcance segue a ADR 0006:
+  - o admin da marca compartilha com qualquer unidade;
+  - o gestor do licenciado compartilha entre as unidades do seu licenciado.
+
+### 3. Ações do agente = poder de agir, não só registro
+
+O agente não apenas pontua e grava. Conforme a permissão de cada ação, ele modifica, altera, alerta e corrige, por exemplo:
+- mover etapa;
+- preencher ou corrigir campo;
+- aplicar ou remover tag;
+- atribuir responsável;
+- criar tarefa;
+- notificar atendente ou supervisor;
+- marcar perdido com motivo;
+- sinalizar informação errada dada ao paciente.
+
+- **Mesmo caminho do motor V2.0-A.** As ações passam por `src/lib/automacoes-v2/acoes.ts`, com as mesmas validações (arquivado não entra, ganho não muda de etapa, um modelo por vez em 24 h), o mesmo lock por lead e o mesmo rastro em `automacao_execucoes` (`tipo_agente = 'monitor'`). Nenhum caminho de escrita novo.
+- **Autonomia por ação, em três níveis:**
+  - `observar`: só registra o que faria;
+  - `sugerir`: cria uma proposta que uma pessoa aprova ou recusa com um clique, e aí a ação roda pelo motor;
+  - `executar`: o agente faz sozinho e avisa.
+
+  **O padrão de toda ação é `sugerir`.** Subir para `executar` é decisão do gestor, ação por ação.
+- **Mensagem ao paciente nunca sai sem uma pessoa aprovar**, qualquer que seja o nível configurado. `enviar_modelo` e qualquer texto ao paciente ficam presos em `sugerir`.
+- **Tudo é auditável e reversível.** Cada execução guarda:
+  - a análise (pontuação, flags e o motivo de cada uma, com a regra que a disparou);
+  - as ações propostas e as executadas, com o nível em que rodaram;
+  - quem aprovou ou recusou cada sugestão, e quando;
+  - o estado antes e depois do que foi alterado, para desfazer pela tela;
+  - tokens e custo.
 
 ## Decisões arquiteturais
 
 | Decisão | Escolha |
 |---------|---------|
-| Base de conhecimento | Vetorial (pgvector) por unidade. Fallback: busca por palavras-chave (`to_tsvector`). |
-| Compartilhamento | Botão de compartilhar com unidades específicas |
-| Agente Monitor | Janela configurável (horários ativos + intervalo). Fora da janela: só bloqueios graves. |
-| Custo | Registrado por execução. Limite configurável por unidade. |
-| Ações | Sugere (todos os níveis) + bloqueia (gravidade alta). Sempre notifica atendente e/ou supervisor. |
+| O que é configurado | O agente (identidade, instruções, regras, conhecimento, ações, funcionamento), por unidade |
+| Dados da unidade | Lidos na hora (contexto ou ferramenta). Nunca copiados para o conhecimento |
+| Compartilhamento | Modelo aprovado adotado por outras unidades, com sobreposições locais e atualização aceita pela unidade |
+| Ações | Pelo motor V2.0-A, com lista de ações permitidas e autonomia `observar`/`sugerir`/`executar` (padrão `sugerir`) |
+| Mensagem ao paciente | Sempre com aprovação humana |
+| Busca no conhecimento | Texto (`to_tsvector('portuguese')`) primeiro. `pgvector` só depois de confirmado no Supabase da VPS (stack enxuta) e se o volume pedir |
+| Janela do Monitor | Horário e intervalo configuráveis. Fora da janela, só regras de gravidade alta |
+| Custo | Registrado por execução; limite por unidade, alerta em 80% e corte das execuções não críticas em 100% |
+| Dados de paciente no LLM | Desligado por padrão até o parecer LGPD |
+| Ligar | Flag por unidade (`unit_features`), como `AUTOMACAO_V2_ATIVA` |
 
 ---
 
 ## Tasks
 
-### B1 — Schema: base de conhecimento
+### B1 — Schema: agentes, modelos e detalhe da execução
 
-**Arquivo:** `supabase/migrations/160_conhecimento.sql`
+**Arquivo:** `supabase/migrations/<próximo número livre>_agentes_ia.sql` (confira com `ls supabase/migrations`; o plano original dizia 160).
 
-```sql
-CREATE TABLE conhecimento_documentos (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  unidade_id UUID NOT NULL REFERENCES units(id) ON DELETE CASCADE,
-  titulo TEXT NOT NULL,
-  conteudo TEXT NOT NULL,
-  embedding vector(1536),           -- pgvector
-  versao INT NOT NULL DEFAULT 1,
-  aprovado_por UUID REFERENCES users(id),
-  aprovado_em TIMESTAMPTZ,
-  criado_por UUID NOT NULL REFERENCES users(id),
-  criado_em TIMESTAMPTZ NOT NULL DEFAULT now(),
-  atualizado_em TIMESTAMPTZ NOT NULL DEFAULT now()
-);
+Convenções do repositório: `unit_id`, usuários em `profiles`, RLS em toda tabela, nada de `SECURITY DEFINER` sem necessidade (se houver, entra na ordem pós-restore).
 
-CREATE TABLE conhecimento_compartilhamentos (
-  documento_id UUID REFERENCES conhecimento_documentos(id) ON DELETE CASCADE,
-  unidade_id UUID NOT NULL REFERENCES units(id) ON DELETE CASCADE,
-  compartilhado_em TIMESTAMPTZ NOT NULL DEFAULT now(),
-  PRIMARY KEY (documento_id, unidade_id)
-);
+Tabelas (esboço; nomes e colunas finais na PR, com as decisões em aberto respondidas):
 
-CREATE TABLE automacao_execucoes_extras (
-  execucao_id UUID REFERENCES automacao_execucoes(id) ON DELETE CASCADE,
-  tipo_agente TEXT NOT NULL,        -- 'monitor', 'assistente'
-  pontuacao JSONB,                  -- { atendente: 7.5, tom: "adequado", flags: [] }
-  acao_tomada TEXT,                 -- 'notificou_atendente', 'notificou_supervisor', 'bloqueou'
-  PRIMARY KEY (execucao_id)
-);
+- `ia_agentes`: o agente de uma unidade.
+  - Colunas: `unit_id`, `tipo` (`monitor` | `assistente`), `nome`, `identidade` (papel e tom), `instrucoes`, `funcionamento` (jsonb: janela, intervalo, mensagens lidas, limite de custo), `ativo`.
+  - Status (`rascunho` | `aprovado`), `aprovado_por`/`aprovado_em` (`profiles`), `versao`.
+  - Origem, quando adotado de um modelo: `modelo_id`, `modelo_versao` e `sobreposicoes` (jsonb, só os pontos que o modelo permite sobrepor).
+- `ia_agente_regras`: regras do agente.
+  - Colunas: `nome`, `descricao` (o que avaliar, em linguagem natural), `gravidade` (`baixa` | `media` | `alta`), `ativa`, `ordem`.
+  - Ações que a regra pode disparar.
+- `ia_agente_conhecimento`: material que o agente consulta.
+  - Colunas: `titulo`, `conteudo`, `tipo` (protocolo, procedimento, pergunta frequente, política), `ativo`.
+  - Índice de texto em português.
+- `ia_agente_acoes`: lista de ações permitidas. Uma linha por ação do motor (`acao`, igual ao nome em `acoes.ts`) e seu nível (`observar` | `sugerir` | `executar`).
+  - Uma trava no banco impede `executar` em ação que fala com o paciente.
+- `ia_modelos` e `ia_modelo_versoes`: o agente aprovado publicado como modelo.
+  - Cada versão guarda uma fotografia imutável da configuração (identidade, instruções, regras, conhecimento e ações).
+  - Também guarda a lista do que quem adota pode sobrepor.
+  - Unidade de origem, quem publicou.
+- `ia_modelo_compartilhamentos`: com quem o modelo é compartilhado (unidades, ou todas as unidades de um licenciado).
+  - A RLS deixa a unidade de destino **ler** o modelo e nunca alterá-lo.
+- `automacao_execucoes_detalhe` (o `automacao_execucoes_extras` do plano anterior), 1:1 com `automacao_execucoes`:
+  - `agente_id` e a versão do agente que rodou;
+  - `analise` (jsonb: pontuação, flags com regra e motivo);
+  - `acoes_propostas` e `acoes_executadas` (jsonb, com nível);
+  - `estado_antes` e `estado_depois` (jsonb, só o que mudou);
+  - tokens e custo ficam nas colunas que `automacao_execucoes` já tem.
+- `ia_sugestoes`: ações em nível `sugerir` esperando uma pessoa.
+  - Colunas: `execucao_id`, `lead_id`, `acao`, `parametros`, `motivo`, `status` (`pendente` | `aprovada` | `recusada` | `expirada`), `decidido_por`, `decidido_em`.
+  - Ao aprovar, a ação roda pelo motor e grava o próprio rastro.
 
--- Para busca semântica
-CREATE INDEX idx_conhecimento_embedding ON conhecimento_documentos
-  USING ivfflat (embedding vector_cosine_ops) WITH (lists = 100);
-
-CREATE INDEX idx_conhecimento_unidade ON conhecimento_documentos(unidade_id);
-CREATE INDEX idx_conhecimento_compartilhamentos ON conhecimento_compartilhamentos(unidade_id);
-```
-
----
-
-### B2 — Embeddings
-
-**Arquivo:** `src/lib/ia/embeddings.ts`
-
-```typescript
-interface EmbeddingResult {
-  vetor: number[];
-  tokens: number;
-  custo: number;
-}
-
-async function gerarEmbedding(texto: string, config: IAConfig): Promise<EmbeddingResult>
-```
-
-- Lê a chave API da unidade (`unidade_configs.ia_api_key`)
-- Usa o modelo configurado (default: `text-embedding-3-small` da OpenAI, 1536 dims)
-- Se a API falhar → lança erro (chamador decide fallback)
-- Custo por token registrado
+Testes de banco (`tests/db/`):
+- RLS por unidade;
+- a unidade que adota lê o modelo e não o altera;
+- o alcance do compartilhamento segue a ADR 0006;
+- a trava de `executar` em ação ao paciente;
+- a sugestão de outra unidade fica invisível.
 
 ---
 
-### B3 — Busca semântica
+### B2 — Montagem do contexto do agente
 
-**Arquivo:** `src/lib/ia/busca-conhecimento.ts`
+**Arquivo:** `src/lib/agentes/contexto.ts`
 
-```typescript
-interface ResultadoBusca {
-  documento_id: string;
-  titulo: string;
-  conteudo: string;
-  similaridade: number;  // 0-1
-}
+Função pura que monta o que o agente recebe em cada execução:
+1. A configuração efetiva: o modelo adotado (na versão aceita), com as sobreposições da unidade aplicadas, ou o agente próprio.
+2. As variáveis da unidade resolvidas (`{{unidade.nome}}`, `{{unidade.horario}}`…) a partir do banco.
+3. As regras ativas e a lista de ações permitidas, com o nível de cada uma.
+4. O conhecimento relevante para a conversa (B3).
+5. As últimas N mensagens e o estado do lead (etapa, status, tags, campos), via `src/lib/automacoes-v2/contexto.ts`.
 
-async function buscarConhecimento(
-  unidadeId: string,
-  query: string,
-  limite: number = 5
-): Promise<ResultadoBusca[]>
-```
-
-Passos:
-1. Gerar embedding da query
-2. Buscar por similaridade de cosseno (`<=>` do pgvector) em `conhecimento_documentos`
-3. Filtrar: `unidade_id = X` OR `id IN (SELECT documento_id FROM conhecimento_compartilhamentos WHERE unidade_id = X)`
-4. Filtrar aprovados (`aprovado_por IS NOT NULL`)
-5. Retornar top-k
-
-Fallback: se embedding falhar, usar `to_tsvector('portuguese', conteudo)` + `plainto_tsquery`.
+Testes em `tests/*.test.mjs`:
+- uma sobreposição vence o modelo;
+- uma sobreposição não permitida é ignorada;
+- uma variável sem dado na unidade fica explícita como ausente, e não vazia em silêncio.
 
 ---
 
-### B4 — CRUD de conhecimento
+### B3 — Consulta ao conhecimento
 
-**Arquivo:** `src/app/configuracoes/conhecimento/`
+**Arquivo:** `src/lib/agentes/conhecimento.ts`
 
-Tela para gestor/admin:
-- Lista de documentos (título, versão, aprovado, data)
-- Criar/editar documento (título + conteúdo em textarea)
-- Aprovar documento (botão "Aprovar")
-- Versionar: ao editar documento aprovado, cria nova versão (versão anterior fica como está)
-- Compartilhar: seletor de unidades para compartilhar
-- Excluir (apenas se não aprovado, ou admin)
-
-Regra: documento não aparece para o agente de IA até aprovado por gestor/admin.
+- Busca por texto em `ia_agente_conhecimento` do agente efetivo (`to_tsvector('portuguese')` + `websearch_to_tsquery`), com top-k configurável.
+- Para dados vivos da unidade (preço de um produto, horário de um dia, etapas do funil), oferecer **ferramentas de consulta** ao LLM, somente leitura e sempre filtradas pela unidade do agente.
+- Busca vetorial (`pgvector` + embeddings) fica como evolução: só depois de confirmar a extensão no Supabase da VPS e se a busca por texto não bastar. Onde guardar a chave do provedor de embeddings é a mesma decisão da chave de IA (B6).
 
 ---
 
-### B5 — Agente Monitor: regras de análise
+### B4 — Tela de agentes
 
-**Arquivo:** `src/lib/agentes/monitor/regras.ts`
+**Arquivo:** `src/app/configuracoes/agentes/`
 
-```typescript
-interface RegraMonitor {
-  id: string;
-  unidade_id: string;
-  nome: string;
-  ativa: boolean;
-  condicoes: {
-    campo: 'tom' | 'informacao' | 'tempo_resposta' | 'etapa' | 'tag';
-    operador: 'eq' | 'neq' | 'gt' | 'lt' | 'contem';
-    valor: any;
-  }[];
-  acao: 'notificar_atendente' | 'notificar_supervisor' | 'bloquear' | 'sugerir';
-  gravidade: 'baixa' | 'media' | 'alta';
-  prompt_ia: string;  // prompt estruturado para a IA analisar
-  janela_inicio?: string;  // HH:MM
-  janela_fim?: string;     // HH:MM
-  intervalo_minutos: number; // 5, 15, 30
-}
-```
-
-Regras padrão (criadas na primeira configuração):
-- `tom_inadequado`: detecta palavrões, tom agressivo, desrespeito → notificar atendente + supervisor, gravidade alta
-- `informacao_incorreta`: detecta dados errados sobre vacinas, preços, horários → notificar supervisor, gravidade média
-- `sem_resposta_ha_15min`: paciente esperando > 15min → sugerir retorno, gravidade baixa
-- `nao_perguntou_necessidades`: primeiro atendimento sem perguntar nome/telefone/necessidade → sugerir, gravidade baixa
+Para gestor/admin:
+- **Lista de agentes** da unidade: tipo, status, origem (própria ou modelo X v3), "nova versão disponível".
+- **Editor do agente**, em abas: Identidade, Instruções, Regras, Conhecimento, Ações (nível por ação), Funcionamento.
+- **Aprovar:** só o agente aprovado roda. Editar um agente aprovado cria uma nova versão em rascunho, e a anterior continua rodando até a nova ser aprovada.
+- **Testar** antes de aprovar: roda o agente contra uma conversa escolhida, sem executar nada, e mostra análise, flags e ações que proporia.
+- **Publicar como modelo** e escolher com quem compartilhar.
+- **Modelos disponíveis:** adotar, ver o que pode ser sobreposto, comparar e aceitar versões novas.
 
 ---
 
-### B6 — Agente Monitor: execução
+### B5 — Agente Monitor: execução
 
 **Arquivo:** `src/lib/agentes/monitor/executar.ts`
 
-```typescript
-interface ResultadoMonitor {
-  pontuacao: number;       // 0-10
-  flags: string[];         // ['tom_inadequado', 'info_incorreta']
-  acoes_tomadas: string[];
-  detalhes: Record<string, any>;
-}
-```
+`analisarConversa(conversaId, agente)`:
+1. Montar o contexto (B2) e consultar o conhecimento (B3).
+2. Chamar o LLM pedindo **saída estruturada**: pontuação (0–10), flags (cada uma com regra e motivo) e ações propostas (ação do motor + parâmetros + motivo).
+3. Validar a saída. Descartar ação fora da lista permitida, parâmetro inválido ou lead de outra unidade, e registrar o descarte.
+4. Para cada ação, conforme o nível:
+   - `observar`: só registra;
+   - `sugerir`: cria `ia_sugestoes` e notifica o responsável;
+   - `executar`: roda pelo motor V2.0-A (`acoes.ts`, com lock), guardando o antes e depois.
+5. Gravar `automacao_execucoes` (`tipo_agente = 'monitor'`, tokens, custo) e `automacao_execucoes_detalhe`.
 
-Função `analisarConversa(conversaId: string, regras: RegraMonitor[])`:
-1. Buscar últimas N mensagens da conversa (configurável: 5, 10, 20)
-2. Montar prompt estruturado com as regras + histórico da conversa
-3. Chamar API de IA da unidade
-4. Parsear resposta: pontuação, flags, ações recomendadas
-5. Gravar em `automacao_execucoes_extras` (tipo = 'monitor')
-6. Executar ações:
-   - `notificar_atendente` → INSERT em notifications (user_id = responsável)
-   - `notificar_supervisor` → INSERT em notifications (user_id = gestor da unidade)
-   - `bloquear` → registrar bloqueio + notificar supervisor + atendente
-   - `sugerir` → criar tarefa ou widget no atendimento
+Quando roda:
+- **Gatilho:** mensagem nova na conversa, com o intervalo do agente como teto (não analisa a mesma conversa duas vezes no intervalo), mais uma varredura pelo cron para conversas paradas.
+- **Fora da janela:** só regras de gravidade alta.
+- **Limite de custo atingido:** não roda, e registra `pulado` com o motivo.
 
-Janela de execução:
-- Fora da janela: executa apenas regras com gravidade = alta (bloqueio)
-- Dentro da janela: executa todas as regras, respeitando intervalo_minutos
+Regras iniciais sugeridas, para o primeiro agente Monitor da unidade Teste. Todas começam em `sugerir` ou `observar`.
 
-**Custo:** cada execução registra tokens_input, tokens_output, custo_estimado.
+| Regra | Gravidade | O que faz |
+|-------|-----------|-----------|
+| Tom inadequado | alta | notificar atendente e supervisor |
+| Informação incorreta (preço, vacina, horário diferentes do banco) | média | notificar supervisor e sugerir a correção ao atendente |
+| Paciente esperando há mais de 15 min | baixa | sugerir retorno |
+| Primeiro atendimento sem perguntar nome ou necessidade | baixa | sugerir |
+| Card na etapa errada para o que a conversa mostra | média | sugerir mover etapa |
+| Campo obrigatório vazio que a conversa responde | baixa | sugerir preencher o campo |
 
 ---
 
-### B7 — Interface do monitor
+### B6 — Provedor de IA e chave
 
-**Arquivo:** `src/app/configuracoes/monitor/`
+**Arquivo:** `src/lib/ia/cliente.ts`
 
-Para gestor/admin:
-- Lista de regras ativas (toggle on/off, editar)
-- Histórico de alertas (filtro por data, atendente, gravidade)
-- Pontuação média por atendente (últimos 7/30 dias)
-- Custo de IA por período
+- Um cliente único para chamar o LLM, com provedor e modelo configuráveis por agente e registro de tokens e custo.
+- **A chave não fica em coluna lida pelo app.** Proponha o armazenamento (variável de ambiente por instalação, ou segredo cifrado por unidade) e decida com Infra antes de implementar.
+- Sem chave configurada, o agente fica inativo e a tela diz por quê.
 
-Para atendente:
-- Widget no atendimento: "Seus alertas" (lista de notificações do monitor)
-- Pontuação pessoal (auto-consulta)
+---
+
+### B7 — Interface do Monitor no dia a dia
+
+Para gestor/admin (`src/app/configuracoes/agentes/`, aba Monitor):
+- **Sugestões pendentes:** aprovar ou recusar, em lote.
+- **Histórico:** alertas e ações, com filtro por data, atendente, regra e gravidade, e **desfazer** nas ações executadas.
+- **Pontuação** média por atendente (7/30 dias).
+- **Custo** de IA por período.
+
+Para o atendente:
+- **No atendimento:** widget "Sugestões e alertas" da conversa aberta, para aprovar ou recusar com um clique.
+- **Pontuação** pessoal (só a própria).
 
 ---
 
@@ -625,35 +646,32 @@ Para atendente:
 
 **Arquivo:** `src/lib/ia/custo.ts`
 
-```typescript
-interface CustoIA {
-  unidade_id: string;
-  periodo: { inicio: Date; fim: Date };
-  total_tokens: number;
-  total_custo: number;
-  por_agente: { monitor: number; assistente: number };
-  limite_configurado: number;
-  alerta_ativado: boolean;
-}
-```
-
-- Cada execução de IA grava tokens + custo em `automacao_execucoes`
-- Query agregada por unidade + período
-- Alerta quando `total_custo > limite_configurado * 0.8` (80% do limite)
-- Quando atinge 100% → bloqueia execuções não-críticas (monitor deixa de rodar, assistente avisa que está limitado)
+- Cada execução grava tokens e custo em `automacao_execucoes` (colunas da 159).
+- Agregação por unidade, período e agente.
+- Alerta em 80% do limite da unidade. Em 100%, corta as execuções não críticas: o Monitor só roda regras de gravidade alta, e o Assistente avisa que está limitado.
 
 ---
 
+## Decisões em aberto (responder antes da migração)
+
+- [ ] O que um modelo permite sobrepor por padrão: tom, janela, ligar/desligar regra, reduzir autonomia. Pode-se **subir** autonomia localmente?
+- [ ] Ao recusar uma versão nova do modelo, a unidade continua na antiga para sempre ou recebe um prazo?
+- [ ] Quanto tempo uma sugestão pendente vale antes de expirar.
+- [ ] Onde guardar a chave de IA (B6) e se o custo é da unidade ou da marca.
+- [ ] Parecer LGPD: enviar o texto da conversa ao provedor de IA, e com que anonimização.
+
 ## Critérios de pronto
 
-- [ ] Migração 160 aplicada no banco
-- [ ] Embedding funciona (gerar + armazenar)
-- [ ] Busca semântica retorna resultados relevantes
-- [ ] Gestor consegue cadastrar e aprovar documento de conhecimento
-- [ ] Agente Monitor detecta tom inadequado e notifica atendente
-- [ ] Agente Monitor notifica supervisor de informação incorreta
-- [ ] Custo de IA é registrado e visível
-- [ ] Validado no Teste: documento aprovado + análise de conversa real
+- [ ] Migração aplicada no Teste, com casos em `tests/db/` (RLS, compartilhamento, trava de ação ao paciente)
+- [ ] Gestor cria, testa e aprova um agente Monitor no Teste
+- [ ] O agente consulta o conhecimento e lê preço e horário do banco, não de texto copiado
+- [ ] O Monitor detecta tom inadequado e notifica atendente e supervisor
+- [ ] Uma ação em `sugerir` aparece para o atendente, é aprovada e roda pelo motor V2.0-A com rastro
+- [ ] Uma ação em `executar` roda sozinha e pode ser desfeita pela tela
+- [ ] Mensagem ao paciente nunca sai sem aprovação, mesmo configurada como `executar`
+- [ ] Agente aprovado no Teste é publicado como modelo e adotado por outra unidade de teste, com preço e horário dela
+- [ ] Custo de IA é registrado e o limite corta as execuções não críticas
+- [ ] Tudo atrás da flag por unidade
 
 ---
 
@@ -1117,7 +1135,7 @@ Métricas:
 interface SugestaoResposta {
   texto: string;
   confianca: number;
-  fonte: string;  // documento de conhecimento usado
+  fonte: string;  // item de conhecimento do agente usado
 }
 
 async function sugerirResposta(
@@ -1128,8 +1146,8 @@ async function sugerirResposta(
 
 Fluxo:
 1. Pegar últimas N mensagens da conversa
-2. Buscar na base de conhecimento (similaridade > threshold)
-3. Montar prompt: "Você é um assistente de atendimento. Aqui estão as regras da clínica: [base de conhecimento]. Aqui está a conversa: [histórico]. Sugira uma resposta profissional e objetiva."
+2. Montar o contexto do agente Assistente da unidade (B2: instruções, regras, conhecimento relevante, preço e horário lidos do banco)
+3. Pedir ao LLM uma sugestão de resposta seguindo essa configuração
 4. Chamar API de IA
 5. Retornar sugestão + fonte
 6. Mostrar em painel lateral no atendimento
@@ -1296,7 +1314,7 @@ V2.0-D (paralelo) ──┘           ▲
 | Ordem | Fase | Motivo |
 |-------|------|--------|
 | 1 | V2.0-A | Motor de automação é a base para B, C e E |
-| 2 | V2.0-B | Base de conhecimento é usada pelo agente assistente (E) |
+| 2 | V2.0-B | A configuração de agentes (instruções, regras, conhecimento, ações) é a base do agente assistente (E) |
 | 3 | V2.0-D | Página de orçamento não depende de nada — entrega valor rápido |
 | 4 | V2.0-C | Campanhas alimentam o dashboard (E) |
 | 5 | V2.0-E | Dashboard e agente assistente usam A, B e C |
@@ -1313,7 +1331,8 @@ V2.0-D (paralelo) ──┘           ▲
 | Custo de API de IA por uso | Limite configurável por unidade + alerta em 80% + bloqueio em 100%. |
 | Meta mudando API de conversões | Camada de abstração. Eventos armazenados localmente primeiro (`meta_eventos_fila`). |
 | Motor antigo nunca é removido | Critério de remoção: 0 fluxos usando motor antigo por 30 dias → PR de remoção. |
-| pgvector indisponível no Supabase | Fallback: `to_tsvector` (busca por palavras-chave). Decisão já tomada. |
+| pgvector indisponível no Supabase | O conhecimento do agente começa com busca por texto (`to_tsvector`); vetor só depois de confirmar a extensão. |
+| Agente de IA alterando dados errado | Ações só pelo motor V2.0-A, autonomia padrão `sugerir`, antes/depois gravado para desfazer, mensagem ao paciente sempre com aprovação. |
 | Orçamento interativa quebrada no WhatsApp | Testar com user-agent real de WhatsApp. CSS mobile-first. |
 
 ---
@@ -1324,7 +1343,7 @@ V2.0-D (paralelo) ──┘           ▲
 |---|---------|-------------|
 | 1 | Motor híbrido (webhook + cron) | Confirmado |
 | 2 | Agente Monitor com janela configurável | Confirmado |
-| 3 | Base de conhecimento vetorial (pgvector) | Confirmado |
+| 3 | Base de conhecimento = configuração do agente; busca por texto primeiro, vetor depois (revisto em 08/12) | Confirmado |
 | 4 | Motor paralelo, migração gradual | Confirmado |
 | 5 | Domínio próprio (`orc.vittadesk.com.br`) | Confirmado |
 | 6 | Chave API de IA por unidade | Confirmado |
