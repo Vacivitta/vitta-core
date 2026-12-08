@@ -1,115 +1,97 @@
-﻿import { redirect } from 'next/navigation'
-import { createClient } from '@/lib/supabase/server'
-import AutomacoesClient from './AutomacoesClient'
-import type { AutomationRun, AutomationRunComLead, Profile } from '@/types/database'
-import { buscarPerfil } from '@/lib/supabase/perfil'
+﻿'use client'
 
-const COLUNAS_EXECUCAO = 'id, unit_id, origem, automation_id, gatilho, acao, lead_id, conversation_id, resultado, motivo, detalhe, criado_em, leads(nome, sobrenome)'
+import { useCallback } from 'react'
+import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 
-type LinhaExecucao = AutomationRun & {
-  leads: { nome: string | null; sobrenome: string | null } | { nome: string | null; sobrenome: string | null }[] | null
-}
+export default function AutomacoesLandingPage() {
+  const router = useRouter()
 
-function paraExecucao({ leads, ...run }: LinhaExecucao): AutomationRunComLead {
-  const lead = Array.isArray(leads) ? (leads[0] ?? null) : leads
-  const nome = lead ? [lead.nome, lead.sobrenome].filter(Boolean).join(' ') : ''
-  return { ...run, lead_nome: nome || null }
-}
-
-export const metadata = { title: 'Automações — VittaDesk' }
-
-export default async function AutomacoesPage() {
-  const supabase = await createClient()
-
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) redirect('/login')
-
-  const { data: profile } = await buscarPerfil(supabase, user.id, '*')
-
-  if (!profile) redirect('/login')
-  if (profile.perfil === 'atendente') redirect('/funil')
-
-  const unitId = profile.unit_id ?? ''
-
-  const [
-    { data: stages },
-    { data: quoteAutomations },
-    { data: waAutomations },
-    { data: templates },
-    { data: timedAutomations },
-    { data: funnels },
-    { data: execucoes },
-    { data: falhas },
-    { data: motivos },
-  ] = await Promise.all([
-    supabase
-      .from('funnel_stages')
-      .select('id, nome, cor, funnel_id, funnels(nome)')
-      .order('ordem'),
-    supabase
-      .from('quote_automations')
-      .select('*')
-      .eq('unit_id', unitId),
-    supabase
-      .from('wa_automations')
-      .select('*')
-      .eq('unit_id', unitId),
-    supabase
-      .from('wa_message_templates')
-      .select('id, name, template_name, content, category')
-      .eq('unit_id', unitId)
-      .eq('ativo', true)
-      .order('name'),
-    supabase
-      .from('wa_timed_automations')
-      .select('*')
-      .eq('unit_id', unitId)
-      .order('created_at'),
-    supabase
-      .from('funnels')
-      .select('id, nome')
-      .eq('objeto', 'negocio')
-      .order('nome'),
-    supabase
-      .from('automation_runs')
-      .select(COLUNAS_EXECUCAO)
-      .eq('unit_id', unitId)
-      .order('criado_em', { ascending: false })
-      .limit(100)
-      .returns<LinhaExecucao[]>(),
-    supabase
-      .from('automation_runs')
-      .select(COLUNAS_EXECUCAO)
-      .eq('unit_id', unitId)
-      .eq('resultado', 'falhou')
-      .order('criado_em', { ascending: false })
-      .limit(100)
-      .returns<LinhaExecucao[]>(),
-    supabase
-      .from('motivos_perda')
-      .select('id, nome, funnel_id')
-      .eq('unit_id', unitId)
-      .eq('ativo', true)
-      .order('ordem'),
-  ])
-
-  const normalizedStages = (stages ?? []).map(s => ({
-    ...s,
-    funnels: Array.isArray(s.funnels) ? (s.funnels[0] ?? null) : s.funnels,
-  }))
+  const handleCriarFluxo = useCallback(() => {
+    router.push('/configuracoes/automacoes/criar-fluxo')
+  }, [router])
 
   return (
-    <AutomacoesClient
-      currentUser={profile as Profile}
-      stages={normalizedStages}
-      initialQuoteAutomations={quoteAutomations ?? []}
-      initialWaAutomations={waAutomations ?? []}
-      templates={templates ?? []}
-      initialTimedAutomations={timedAutomations ?? []}
-      funnels={(funnels ?? []) as { id: string; nome: string }[]}
-      execucoes={(execucoes ?? []).map(paraExecucao)}
-      falhas={(falhas ?? []).map(paraExecucao)}
-      motivos={motivos ?? []}
-    />
+    <div style={{
+      minHeight: '100vh',
+      display: 'flex',
+      flexDirection: 'column',
+      alignItems: 'center',
+      justifyContent: 'center',
+      padding: 40,
+      background: '#F5F3EC',
+    }}>
+      <div style={{ textAlign: 'center', marginBottom: 36 }}>
+        <div style={{
+          width: 52, height: 52, borderRadius: 16, background: '#E8F7EE',
+          display: 'inline-flex', alignItems: 'center', justifyContent: 'center', marginBottom: 14,
+        }}>
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#25402C" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+        </svg>
+        </div>
+        <h1 style={{ fontSize: 24, fontWeight: 800, color: '#25402C', margin: '0 0 6px', letterSpacing: '-0.02em' }}>
+          Automações
+        </h1>
+        <p style={{ fontSize: 13, color: '#71856F', margin: 0 }}>
+          Escolha como quer configurar
+        </p>
+      </div>
+
+      <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap', justifyContent: 'center' }}>
+        {/* Criar fluxo */}
+        <button onClick={handleCriarFluxo} style={{
+          width: 260, padding: '26px 22px', borderRadius: 16, border: '1px solid #F1EFE5',
+          background: '#fff', cursor: 'pointer', textAlign: 'left', transition: 'all 0.15s',
+          boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
+        }}
+        onMouseEnter={e => { (e.target as HTMLElement).style.boxShadow = '0 4px 12px rgba(0,0,0,0.08)'; (e.target as HTMLElement).style.transform = 'translateY(-2px)' }}
+        onMouseLeave={e => { (e.target as HTMLElement).style.boxShadow = '0 1px 3px rgba(0,0,0,0.04)'; (e.target as HTMLElement).style.transform = 'none' }}
+        >
+          <div style={{
+            width: 40, height: 40, borderRadius: 12, background: '#F0FDF4',
+            display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 14,
+          }}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1D9E75" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 5v14M5 12h14"/>
+            </svg>
+          </div>
+          <p style={{ fontSize: 15, fontWeight: 700, color: '#25402C', margin: '0 0 6px' }}>
+            Criar um fluxo
+          </p>
+          <p style={{ fontSize: 12, color: '#9AA79C', margin: 0, lineHeight: 1.5 }}>
+            Monte automações visuais com gatilhos, condições e ações. Ideal para regras customizadas.
+          </p>
+        </button>
+
+        {/* Configurar automações */}
+        <Link href="/configuracoes/automacoes/configurar" style={{ textDecoration: 'none', width: 260 }}>
+          <div style={{
+            padding: '26px 22px', borderRadius: 16, border: '1px solid #F1EFE5',
+            background: '#fff', cursor: 'pointer', textAlign: 'left', transition: 'all 0.15s',
+            boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
+          }}
+          onMouseEnter={e => { (e.target as HTMLElement).style.boxShadow = '0 4px 12px rgba(0,0,0,0.08)'; (e.target as HTMLElement).style.transform = 'translateY(-2px)' }}
+          onMouseLeave={e => { (e.target as HTMLElement).style.boxShadow = '0 1px 3px rgba(0,0,0,0.04)'; (e.target as HTMLElement).style.transform = 'none' }}
+          >
+            <div style={{
+              width: 40, height: 40, borderRadius: 12, background: '#F1F4FF',
+              display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 14,
+            }}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#4F46E5" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="3"/>
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+              </svg>
+            </div>
+            <p style={{ fontSize: 15, fontWeight: 700, color: '#25402C', margin: '0 0 6px' }}>
+              Configurar automações
+            </p>
+            <p style={{ fontSize: 12, color: '#9AA79C', margin: 0, lineHeight: 1.5 }}>
+              Acesse a configuração atual: automações de orçamento, WhatsApp, temporizadas e o histórico de execuções.
+            </p>
+          </div>
+        </Link>
+      </div>
+    </div>
   )
 }

@@ -10,6 +10,8 @@ const PUBLIC_PATHS = [
   '/orcamento/ver',
   '/api/orcamento/respond',
   '/api/orcamento/check-expiring', // cron (pg_cron) — a rota valida o CRON_SECRET
+  '/api/cron',                   // cron (pg_cron) — cada rota valida o CRON_SECRET
+  '/api/automacoes-v2',          // disparo manual de fluxo — a rota valida o CRON_SECRET
   '/api/whatsapp',
 ]
 
