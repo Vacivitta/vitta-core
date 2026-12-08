@@ -55,6 +55,21 @@ BEGIN
   END IF;
 END $$;
 
+ALTER TABLE public.unidade_configs ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.unidade_configs FROM PUBLIC, anon, authenticated;
+GRANT SELECT, INSERT, UPDATE ON public.unidade_configs TO authenticated;
+GRANT ALL ON public.unidade_configs TO service_role;
+
+CREATE POLICY unidade_configs_rw ON public.unidade_configs AS PERMISSIVE FOR ALL TO authenticated
+  USING (
+    (SELECT is_global_admin())
+    OR (unit_id IN (SELECT unit_id FROM user_units WHERE user_id = (SELECT auth.uid())))
+  )
+  WITH CHECK (
+    (SELECT is_global_admin())
+    OR (unit_id IN (SELECT unit_id FROM user_units WHERE user_id = (SELECT auth.uid())))
+  );
+
 -- ═══════════════════════════════════════════════════════════════════════════════
 -- 2. ia_agentes
 -- ═══════════════════════════════════════════════════════════════════════════════
