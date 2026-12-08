@@ -138,7 +138,7 @@ export default function FluxosClient({
 
   // ── CRUD ───────────────────────────────────────────────────────────────────
   function novoFluxo() {
-    setEditandoId(null)
+    setEditandoId('__new__')
     setNomeFluxo('')
     setAtivo(true)
     setDefinicao(definicaoVazia())
@@ -205,7 +205,7 @@ export default function FluxosClient({
     }
 
     let res: Response
-    if (editandoId) {
+    if (editandoId && editandoId !== '__new__') {
       res = await fetch(`/api/automacoes-v2/fluxos/${editandoId}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -225,7 +225,7 @@ export default function FluxosClient({
     } else {
       setSalvo(true)
       await carregarFluxos()
-      if (!editandoId && json.fluxo?.id) {
+      if (editandoId === '__new__' && json.fluxo?.id) {
         setEditandoId(json.fluxo.id)
       }
     }
@@ -237,7 +237,7 @@ export default function FluxosClient({
     if (!confirm('Excluir este fluxo?')) return
     const res = await fetch(`/api/automacoes-v2/fluxos/${id}`, { method: 'DELETE' })
     if (res.ok) {
-      if (editandoId === id) novoFluxo()
+      novoFluxo()
       await carregarFluxos()
     }
   }
@@ -261,16 +261,10 @@ export default function FluxosClient({
             <p style={{ fontSize: 12, color: '#9AA79C', margin: '3px 0 0' }}>Crie e gerencie fluxos de automação com gatilhos, condições e ações</p>
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
-            {editandoId && (
+            {(editandoId && editandoId !== '__new__') && (
               <button onClick={novoFluxo} style={{
                 padding: '8px 16px', fontSize: 12, fontWeight: 700, borderRadius: 9, border: '1px solid #EBE7DA',
                 background: '#fff', color: '#71856F', cursor: 'pointer',
-              }}>+ Novo fluxo</button>
-            )}
-            {!editandoId && (
-              <button onClick={novoFluxo} style={{
-                padding: '8px 16px', fontSize: 12, fontWeight: 700, borderRadius: 9, border: 'none',
-                background: '#1D9E75', color: '#fff', cursor: 'pointer',
               }}>+ Novo fluxo</button>
             )}
           </div>
