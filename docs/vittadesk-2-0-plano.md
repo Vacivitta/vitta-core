@@ -486,13 +486,17 @@ O agente não apenas pontua e grava. Conforme a permissão de cada ação, ele m
 |---------|---------|
 | O que é configurado | O agente (identidade, instruções, regras, conhecimento, ações, funcionamento), por unidade |
 | Dados da unidade | Lidos na hora (contexto ou ferramenta). Nunca copiados para o conhecimento |
-| Compartilhamento | Modelo aprovado adotado por outras unidades, com sobreposições locais e atualização aceita pela unidade |
+| Compartilhamento | Modelo aprovado adotado por outras unidades. Sobreposições permitidas: tom, janela/intervalo, ligar/desligar regra, reduzir autonomia, conhecimento local. Não pode: instruções centrais e texto de regras. Subida de autonomia: sim, por gestor/admin, com registro. |
+| Versões | Sem prazo para recusar. Correção obrigatória: 7 dias, depois pausa. Gestor do modelo vê quem não atualizou. |
 | Ações | Pelo motor V2.0-A, com lista de ações permitidas e autonomia `observar`/`sugerir`/`executar` (padrão `sugerir`) |
+| Ações ao paciente | `enviar_modelo` e `executar_fluxo` presos em `sugerir`. Origem `"agente"` pela cascata inteira. |
+| Sugestão | 24h padrão (configurável). Expira se lead mudar de etapa/status ou ação já foi feita. |
 | Mensagem ao paciente | Sempre com aprovação humana |
 | Busca no conhecimento | Texto (`to_tsvector('portuguese')`) primeiro. `pgvector` só depois de confirmado no Supabase da VPS (stack enxuta) e se o volume pedir |
 | Janela do Monitor | Horário e intervalo configuráveis. Fora da janela, só regras de gravidade alta |
 | Custo | Registrado por execução; limite por unidade, alerta em 80% e corte das execuções não críticas em 100% |
-| Dados de paciente no LLM | Desligado por padrão até o parecer LGPD |
+| Dados de paciente no LLM | Anonimização por marcadores no servidor. Dados de saúde sensíveis: parecer jurídico pendente. Não enviar: anexos, áudios, imagens. |
+| Chave de IA | Opção B: tabela própria por unidade, valor criptografado, key do servidor em env var |
 | Ligar | Flag por unidade (`unit_features`), como `AUTOMACAO_V2_ATIVA` |
 
 ---
@@ -509,8 +513,10 @@ Tabelas (esboço; nomes e colunas finais na PR, com as decisões em aberto respo
 
 - `ia_agentes`: o agente de uma unidade.
   - Colunas: `unit_id`, `tipo` (`monitor` | `assistente`), `nome`, `identidade` (papel e tom), `instrucoes`, `funcionamento` (jsonb: janela, intervalo, mensagens lidas, limite de custo), `ativo`.
-  - Status (`rascunho` | `aprovado`), `aprovado_por`/`aprovado_em` (`profiles`), `versao`.
-  - Origem, quando adotado de um modelo: `modelo_id`, `modelo_versao` e `sobreposicoes` (jsonb, só os pontos que o modelo permite sobrepor).
+  - Status (`rascunho` | `aprovado` | `pausado`), `aprovado_por`/`aprovado_em` (`profiles`), `versao`.
+  - `pausado_em`/`pausado_motivo`: quando a unidade deixou de atualizar uma correção obrigatória após 7 dias.
+  - Origem, quando adotado de um modelo: `modelo_id`, `modelo_versao` e `sobreposicoes` (jsonb, só os pontos que o modelo permite sobrepor — nunca instruções centrais nem texto de regras). Subida de autonomia local é permitida, registrada em `sobreposicoes` com `quem_subiu` e `quando`.
+  - Aprovar edição: editar um agente aprovado cria nova versão em rascunho; a anterior continua rodando até a nova ser aprovada.
 - `ia_agente_regras`: regras do agente.
   - Colunas: `nome`, `descricao` (o que avaliar, em linguagem natural), `gravidade` (`baixa` | `media` | `alta`), `ativa`, `ordem`.
   - Ações que a regra pode disparar.
@@ -521,10 +527,11 @@ Tabelas (esboço; nomes e colunas finais na PR, com as decisões em aberto respo
   - Uma trava no banco impede `executar` em ação que fala com o paciente.
 - `ia_modelos` e `ia_modelo_versoes`: o agente aprovado publicado como modelo.
   - Cada versão guarda uma fotografia imutável da configuração (identidade, instruções, regras, conhecimento e ações).
-  - Também guarda a lista do que quem adota pode sobrepor.
+  - Também guarda a lista do que quem adota pode sobrepor e `obrigatoria` (boolean): se `true`, unidades adotantes têm 7 dias para aceitar ou o agente delas é pausado.
   - Unidade de origem, quem publicou.
-- `ia_modelo_compartilhamentos`: com quem o modelo é compartilhado (unidades, ou todas as unidades de um licenciado).
+- `ia_modelo_compartilhamentos`: com quem o modelo é compartilhado (unidades específicas, ou todas as unidades de um licenciado).
   - A RLS deixa a unidade de destino **ler** o modelo e nunca alterá-lo.
+  - Cada compartilhamento registra `versao_adotada` (a versão que a unidade aceitou) e `versoes_atraso` (int: quantas versões a unidade está atrás).
 - `automacao_execucoes_detalhe` (o `automacao_execucoes_extras` do plano anterior), 1:1 com `automacao_execucoes`:
   - `agente_id` e a versão do agente que rodou;
   - `analise` (jsonb: pontuação, flags com regra e motivo);
@@ -532,15 +539,26 @@ Tabelas (esboço; nomes e colunas finais na PR, com as decisões em aberto respo
   - `estado_antes` e `estado_depois` (jsonb, só o que mudou);
   - tokens e custo ficam nas colunas que `automacao_execucoes` já tem.
 - `ia_sugestoes`: ações em nível `sugerir` esperando uma pessoa.
-  - Colunas: `execucao_id`, `lead_id`, `acao`, `parametros`, `motivo`, `status` (`pendente` | `aprovada` | `recusada` | `expirada`), `decidido_por`, `decidido_em`.
+  - Colunas: `execucao_id`, `agente_id`, `unit_id`, `lead_id`, `acao`, `parametros`, `motivo`, `status` (`pendente` | `aprovada` | `recusada` | `expirada` | `executada`), `decidido_por`, `decidido_em`, `expira_em` (timestamptz, default `now() + 24h`, configurável por agente).
+  - Expira antes se: lead mudou de etapa/status (ganho/perdido/arquivado) ou outra pessoa já executou a mesma ação.
   - Ao aprovar, a ação roda pelo motor e grava o próprio rastro.
+
+**Chave de IA (Opção B):**
+- Se `unidade_configs` não existir, criá-la com `unit_id` (FK única para `units`) e `ia_api_key` (text, criptografado no servidor). A chave de criptografia vem de env var do servidor — a migração cria a estrutura, não a define.
+- Se `unidade_configs` já existir, adicionar a coluna `ia_api_key`.
+
+**Expiração de correção obrigatória:**
+- Um `ia_modelo_versoes.obrigatoria = true` dá 7 dias para as unidades adotantes aceitarem.
+- Um cron diário verifica: se a versão obrigatória tem mais de 7 dias e a unidade ainda não atualizou, marca o agente da unidade como `pausado` e registra `pausado_em` + `pausado_motivo`.
+- O gestor da unidade vê o aviso e pode reativar o agente (voltando para `rascunho` para editar) ou adotar a nova versão.
 
 Testes de banco (`tests/db/`):
 - RLS por unidade;
 - a unidade que adota lê o modelo e não o altera;
 - o alcance do compartilhamento segue a ADR 0006;
 - a trava de `executar` em ação ao paciente;
-- a sugestão de outra unidade fica invisível.
+- a sugestão de outra unidade fica invisível;
+- uma ação `enviar_modelo` proposta pelo agente cria `ia_sugestoes`, não envia mensagem.
 
 ---
 
@@ -569,6 +587,7 @@ Testes em `tests/*.test.mjs`:
 - Busca por texto em `ia_agente_conhecimento` do agente efetivo (`to_tsvector('portuguese')` + `websearch_to_tsquery`), com top-k configurável.
 - Para dados vivos da unidade (preço de um produto, horário de um dia, etapas do funil), oferecer **ferramentas de consulta** ao LLM, somente leitura e sempre filtradas pela unidade do agente.
 - Busca vetorial (`pgvector` + embeddings) fica como evolução: só depois de confirmar a extensão no Supabase da VPS e se a busca por texto não bastar. Onde guardar a chave do provedor de embeddings é a mesma decisão da chave de IA (B6).
+- **Anonimização:** antes de enviar ao LLM, o servidor substitui por marcadores (nome → `[PACIENTE]`, telefone/CPF/etc. → `[TELEFONE]`, etc.). Dados de saúde sensíveis (diagnóstico, gestação, condição clínica, alergia) dependem de parecer jurídico — por enquanto, removidos. O mapa de marcadores para dados reais fica só no servidor.
 
 ---
 
@@ -577,12 +596,12 @@ Testes em `tests/*.test.mjs`:
 **Arquivo:** `src/app/configuracoes/agentes/`
 
 Para gestor/admin:
-- **Lista de agentes** da unidade: tipo, status, origem (própria ou modelo X v3), "nova versão disponível".
+- **Lista de agentes** da unidade: tipo, status, origem (próprio ou modelo X vN), "N versões atrás" se for adotado.
 - **Editor do agente**, em abas: Identidade, Instruções, Regras, Conhecimento, Ações (nível por ação), Funcionamento.
-- **Aprovar:** só o agente aprovado roda. Editar um agente aprovado cria uma nova versão em rascunho, e a anterior continua rodando até a nova ser aprovada.
+- **Aprovar:** só o agente aprovado roda. Editar um agente aprovado cria uma nova versão em rascunho, e a anterior continua rodando até a nova ser aprovada. Instruções centrais e texto de regras: bloqueados para edição local em modelo adotado.
 - **Testar** antes de aprovar: roda o agente contra uma conversa escolhida, sem executar nada, e mostra análise, flags e ações que proporia.
-- **Publicar como modelo** e escolher com quem compartilhar.
-- **Modelos disponíveis:** adotar, ver o que pode ser sobreposto, comparar e aceitar versões novas.
+- **Publicar como modelo** e escolher com quem compartilhar. O autor pode marcar uma versão como correção obrigatória.
+- **Modelos disponíveis:** adotar, ver o que pode ser sobreposto, comparar e aceitar versões novas. O gestor do modelo vê quem não atualizou.
 
 ---
 
@@ -596,9 +615,11 @@ Para gestor/admin:
 3. Validar a saída. Descartar ação fora da lista permitida, parâmetro inválido ou lead de outra unidade, e registrar o descarte.
 4. Para cada ação, conforme o nível:
    - `observar`: só registra;
-   - `sugerir`: cria `ia_sugestoes` e notifica o responsável;
+   - `sugerir`: cria `ia_sugestoes` e notifica o responsável. A sugestão expira em 24h (configurável), ou antes se o lead mudar de etapa, status (ganho/perdido/arquivado) ou se outra pessoa já executou a ação;
    - `executar`: roda pelo motor V2.0-A (`acoes.ts`, com lock), guardando o antes e depois.
 5. Gravar `automacao_execucoes` (`tipo_agente = 'monitor'`, tokens, custo) e `automacao_execucoes_detalhe`.
+
+**Origem `"agente"` pela cascata:** toda execução que nasce de uma ação do agente carrega essa origem. Qualquer envio ao paciente nessa cadeia (`enviar_modelo`, gatilhos de `executar_fluxo`) vira sugestão, não saída direta.
 
 Quando roda:
 - **Gatilho:** mensagem nova na conversa, com o intervalo do agente como teto (não analisa a mesma conversa duas vezes no intervalo), mais uma varredura pelo cron para conversas paradas.
@@ -623,7 +644,7 @@ Regras iniciais sugeridas, para o primeiro agente Monitor da unidade Teste. Toda
 **Arquivo:** `src/lib/ia/cliente.ts`
 
 - Um cliente único para chamar o LLM, com provedor e modelo configuráveis por agente e registro de tokens e custo.
-- **A chave não fica em coluna lida pelo app.** Proponha o armazenamento (variável de ambiente por instalação, ou segredo cifrado por unidade) e decida com Infra antes de implementar.
+- **Chave por unidade, em tabela própria com valor criptografado** (Opção B). A chave de criptografia fica em variável de ambiente do servidor — nunca no código do app. O app nunca lê a coluna em texto plano.
 - Sem chave configurada, o agente fica inativo e a tela diz por quê.
 
 ---
@@ -652,13 +673,19 @@ Para o atendente:
 
 ---
 
-## Decisões em aberto (responder antes da migração)
+## Decisões resolvidas
 
-- [ ] O que um modelo permite sobrepor por padrão: tom, janela, ligar/desligar regra, reduzir autonomia. Pode-se **subir** autonomia localmente?
-- [ ] Ao recusar uma versão nova do modelo, a unidade continua na antiga para sempre ou recebe um prazo?
-- [ ] Quanto tempo uma sugestão pendente vale antes de expirar.
-- [ ] Onde guardar a chave de IA (B6) e se o custo é da unidade ou da marca.
-- [ ] Parecer LGPD: enviar o texto da conversa ao provedor de IA, e com que anonimização.
+1. **Chave de IA:** Opção B — tabela `unidade_configs` com coluna criptografada. Custo por unidade.
+2. **O que um modelo permite sobrepor:** tom, janela e intervalo, ligar/desligar regra, reduzir autonomia de uma ação, acrescentar conhecimento local. Não pode: instruções centrais e texto das regras. Subir autonomia localmente: sim, por gestor/admin, ação por ação, com registro de quem subiu. O teto continua sendo a trava de "fala com o paciente".
+3. **Recusar versão nova:** sem prazo. A unidade continua na versão antiga. A tela mostra "N versões atrás" e o gestor do modelo vê quem não atualizou. Exceção: o autor pode marcar uma versão como correção obrigatória — nesse caso a unidade tem 7 dias; depois, o agente dela é pausado (não atualizado à força).
+4. **Validade de sugestão:** 24h, configurável por agente. Expira antes se o lead mudar de etapa, status (ganho/perdido/arquivado) ou se outra pessoa já fez a ação. Sugestão expirada não roda. Fica no histórico como `expirada`.
+5. **Ações que falam com o paciente:** `enviar_modelo` e `executar_fluxo` ficam presas em `sugerir`. Toda execução que nasce de uma ação do agente carrega a origem `"agente"` pela cascata inteira. Qualquer envio ao paciente nessa cadeia vira sugestão. `notificar` fica livre (é interno). `aguardar` e `ramificar` não entram na lista de ações do agente.
+6. **Anonimização para o LLM (proposta para o jurídico):**
+   - Substituir antes de enviar: nome → `[PACIENTE]`, `[PESSOA_N]`; telefone/e-mail/CPF/RG/SUS/endereço/CEP → `[TELEFONE]`, `[CPF]`, etc.; data de nascimento → idade, se a regra precisar.
+   - Manter: valores, vacinas, doses, datas de agendamento.
+   - Dados de saúde sensíveis (diagnóstico, gestação, condição clínica, alergia): o jurídico decide — enviar com base legal e contrato com o provedor, ou remover.
+   - Não enviar: anexos, áudios, imagens. Só texto.
+   - Lado do provedor: contrato sem uso para treino e sem retenção. O mapa de marcadores para dados reais fica só no servidor.
 
 ## Critérios de pronto
 
