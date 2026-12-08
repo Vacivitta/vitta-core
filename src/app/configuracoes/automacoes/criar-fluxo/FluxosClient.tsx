@@ -195,7 +195,10 @@ export default function FluxosClient({
     }
 
     // Validar condições preenchidas
-    const condVazia = definicao.condicoes.find(c => !c.valor.trim())
+    const condVazia = definicao.condicoes.find(c => {
+      if (c.tipo === 'etapa_eq' || c.tipo === 'etapa_in' || c.tipo === 'funil_eq') return !c.etapa_id
+      return !c.valor.trim()
+    })
     if (condVazia) {
       setErro('Preencha todos os campos das condições')
       return
