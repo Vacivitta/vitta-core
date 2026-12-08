@@ -513,16 +513,14 @@ Tabelas (esboço; nomes e colunas finais na PR, com as decisões em aberto respo
 
 - `ia_agentes`: o agente de uma unidade.
   - Colunas: `unit_id`, `tipo` (`monitor` | `assistente`), `nome`, `identidade` (papel e tom), `instrucoes`, `funcionamento` (jsonb: janela, intervalo, mensagens lidas, limite de custo), `ativo`.
-  - Status (`rascunho` | `aprovado` | `pausado`), `aprovado_por`/`aprovado_em` (`profiles`), `versao`.
+  - Status (`rascunho` | `aprovado` | `pausado` | `desativado`), `aprovado_por`/`aprovado_em` (`profiles`), `versao`.
   - `pausado_em`/`pausado_motivo`: quando a unidade deixou de atualizar uma correção obrigatória após 7 dias.
-  - Origem, quando adotado de um modelo: `modelo_id`, `modelo_versao` e `sobreposicoes` (jsonb, só os pontos que o modelo permite sobrepor — nunca instruções centrais nem texto de regras). Subida de autonomia local é permitida, registrada em `sobreposicoes` com `quem_subiu` e `quando`.
+  - Origem, quando adotado de um modelo: `modelo_id`, `modelo_versao_id` e `sobreposicoes` (jsonb, só os pontos que o modelo permite sobrepor — nunca instruções centrais nem texto de regras). Subida de autonomia local é permitida, registrada em `sobreposicoes` com `quem_subiu` e `quando`.
   - Aprovar edição: editar um agente aprovado cria nova versão em rascunho; a anterior continua rodando até a nova ser aprovada.
-- `ia_agente_regras`: regras do agente.
-  - Colunas: `nome`, `descricao` (o que avaliar, em linguagem natural), `gravidade` (`baixa` | `media` | `alta`), `ativa`, `ordem`.
-  - Ações que a regra pode disparar.
 - `ia_agente_conhecimento`: material que o agente consulta.
-  - Colunas: `titulo`, `conteudo`, `tipo` (protocolo, procedimento, pergunta frequente, política), `ativo`.
-  - Índice de texto em português.
+  - Colunas: `agente_id` (FK), `titulo`, `conteudo`, `tipo` (protocolo, procedimento, pergunta frequente, política), `ativo`.
+  - Índice de texto em português (`to_tsvector` + `websearch_to_tsquery`).
+- `ia_agente_conhecimento_link`: junção many-to-many entre agentes e itens de conhecimento (para compartilhamento futuro de conhecimento entre agentes).
 - `ia_agente_acoes`: lista de ações permitidas. Uma linha por ação do motor (`acao`, igual ao nome em `acoes.ts`) e seu nível (`observar` | `sugerir` | `executar`).
   - Uma trava no banco impede `executar` em ação que fala com o paciente.
 - `ia_modelos` e `ia_modelo_versoes`: o agente aprovado publicado como modelo.
