@@ -766,7 +766,9 @@ recusada. Ordem:
    ```
 5. Conferir: `SELECT jobname, schedule, active FROM cron.job;` e, depois de 2 min,
    `SELECT status, return_message, start_time FROM cron.job_run_details WHERE jobid = (SELECT jobid FROM cron.job WHERE jobname = 'automacoes-v2') ORDER BY start_time DESC LIMIT 3;`
-   e `SELECT status_code, created FROM net._http_response ORDER BY created DESC LIMIT 5;` (200; 401 = segredo errado).
+   e `SELECT status_code, created FROM net._http_response ORDER BY created DESC LIMIT 5;` (200; 401 = segredo errado;
+   307 = o proxy redirecionou para /login, ou seja, a rota não está na lista pública de `src/proxy.ts` — o job recebe o
+   redirecionamento e o motor nunca roda).
 6. A flag ainda está desligada: o job roda, limpa as travas vencidas e não acha fluxo nenhum. Para ligar o motor novo
    numa unidade, rodar o script de migração das regras e depois ligar a flag:
    ```sql

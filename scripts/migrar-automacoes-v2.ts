@@ -311,6 +311,7 @@ async function main() {
   let atualizados = 0
   let erros = 0
   let semEquivalente = 0
+  const unidades = new Set<string>()
 
   // 1. Regras por tempo
   log('Lendo as regras por tempo (wa_timed_automations)...')
@@ -337,6 +338,7 @@ async function main() {
       }
 
       const resultado = await gravarFluxo(regra.unit_id, fluxo)
+      unidades.add(regra.unit_id)
       if (resultado === 'criado') {
         log(`✓ Criado: ${fluxo.nome} (regra ${regra.id})`)
         criados++
@@ -374,6 +376,7 @@ async function main() {
       }
 
       const resultado = await gravarFluxo(regra.unit_id, fluxo)
+      unidades.add(regra.unit_id)
       if (resultado === 'criado') {
         log(`✓ Criado: ${fluxo.nome} (regra ${regra.id})`)
         criados++
@@ -401,7 +404,39 @@ async function main() {
   log(`Regras sem equivalente no motor V2.0: ${semEquivalente}`)
   if (erros > 0) log(`Erros: ${erros}`)
   if (!DRY_RUN) {
-    log('A flag AUTOMACAO_V2_ATIVA da unidade continua desligada: o motor atual segue no comando.')
+    await relatarFlag(unidades)
+  }
+}
+
+/**
+ * A flag decide quem trata dos eventos: com ela desligada o motor atual segue
+ * no comando. O script não liga a flag (quem liga é o Infra, depois), então
+ * reporta o estado real de cada unidade tocada — em vez de afirmar que a flag
+ * continua desligada sem olhar.
+ */
+async function relatarFlag(unidades: Set<string>): Promise<void> {
+  if (unidades.size === 0) return
+
+  const { data } = await supabase!
+    .from('unit_features')
+    .select('unit_id, ativo')
+    .eq('flag', 'AUTOMACAO_V2_ATIVA')
+    .in('unit_id', [...unidades]) as
+    { data: { unit_id: string; ativo: boolean }[] | null; error: { message: string } | null }
+
+  if (data === null) {
+    aviso('Não consegui ler as flags das unidades — o estado da flag AUTOMACAO_V2_ATIVA ficou sem conferir.')
+    return
+  }
+
+  const ligadas = new Set(data.filter(f => f.ativo).map(f => f.unit_id))
+
+  for (const unitId of unidades) {
+    log(
+      ligadas.has(unitId)
+        ? `Unidade ${unitId}: a flag AUTOMACAO_V2_ATIVA está ligada — o motor novo roda com estes fluxos.`
+        : `Unidade ${unitId}: a flag AUTOMACAO_V2_ATIVA está desligada — o motor atual segue no comando.`,
+    )
   }
 }
 
