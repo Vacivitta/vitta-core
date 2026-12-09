@@ -19,6 +19,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { montarContexto } from '../contexto'
 import { anonimizarTexto, detectarDadosSaude } from '../conhecimento'
 import { ClienteIA, ChamadaLLM, ProvedorIA, ResultadoLLM } from '../cliente'
+import { buscarPerfil } from '@/lib/supabase/perfil'
 
 // ── Tipos ─────────────────────────────────────────────────────────────────────
 
@@ -311,19 +312,7 @@ export async function analisarConversa(
       acoes_executadas: resultados.filter(r => r.resultado === 'executada'),
       estado_antes: { lead_status: ctx.lead?.status },
       estado_depois: {},
-    }); Promise.resolve(supabase.from('automacao_execucoes_detalhe').insert({
-      execucao_id: execucaoId,
-      agente_id: agenteId,
-      analise: {
-        pontuacao: analise.pontuacao,
-        flags: analise.flags,
-        resumo: analise.resumo,
-      },
-      acoes_propostas: acoesValidadas,
-      acoes_executadas: resultados.filter(r => r.resultado === 'executada'),
-      estado_antes: { lead_status: ctx.lead?.status },
-      estado_depois: {},
-    })).catch(() => {
+    }).catch(() => {
       // automacao_execucoes_detalhe pode não existir ainda (V2.0-E)
     })
   }
