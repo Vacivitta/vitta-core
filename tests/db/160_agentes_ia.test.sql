@@ -312,6 +312,11 @@ SELECT pg_temp.esperar('busca textual encontra conhecimento',
      WHERE to_tsvector('portuguese', titulo || ' ' || conteudo) @@
            websearch_to_tsquery('portuguese', 'vacina')$c$), '1');
 
+-- ── 10b. RPC buscar_conhecimento_agente ──────────────────────────────────────
+SELECT pg_temp.esperar('RPC encontra conhecimento por texto',
+  pg_temp.como('service_role', NULL,
+    $c$SELECT public.buscar_conhecimento_agente(pg_temp.agente(1), 'vacina')$c$), '1');
+
 -- ── 11. Chave de IA: coluna existe ───────────────────────────────────────────
 SELECT pg_temp.esperar('ia_api_key existe em unidade_configs',
   pg_temp.como('service_role', NULL,

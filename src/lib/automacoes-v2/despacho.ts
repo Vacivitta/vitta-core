@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { isFlagAtiva } from '@/lib/feature-flags'
 import { montarContexto } from './contexto'
 import { executarFluxo } from './engine'
+import { analisarConversa } from '@/lib/agentes/monitor/executar'
 import type { AutomacaoFluxo, TriggerAutomacao } from './tipos'
 
 // ---------------------------------------------------------------------------
@@ -24,10 +25,18 @@ export interface EventoAutomacao {
 export interface ResultadoDespacho {
   /** A unidade usa o motor V2.0? */
   motor_ativo: boolean
-  execucoes: {
+  /** Resultado dos fluxos V2.0 */
+  fluxos: {
     fluxo_id: string
     fluxo_nome: string
     resultado: 'sucesso' | 'pulado' | 'falhou'
+    motivo: string | null
+  }[]
+  /** Resultado dos agentes de IA (monitores) */
+  agentes: {
+    agente_id: string
+    agente_nome: string
+    resultado: 'sucesso' | 'falhou'
     motivo: string | null
   }[]
 }
@@ -37,7 +46,7 @@ export async function despacharEvento(
   evento: EventoAutomacao,
 ): Promise<ResultadoDespacho> {
   const motorAtivo = await isFlagAtiva('AUTOMACAO_V2_ATIVA', supabase, evento.unit_id)
-  if (!motorAtivo) return { motor_ativo: false, execucoes: [] }
+  if (!motorAtivo) return { motor_ativo: false, fluxos: [], agentes: [] }
 
   const { data: fluxos, error } = await supabase
     .from('automacao_fluxos')
@@ -48,11 +57,11 @@ export async function despacharEvento(
 
   if (error) {
     console.error('[automacao-v2] não deu para buscar os fluxos:', error.message)
-    return { motor_ativo: true, execucoes: [] }
+    return { motor_ativo: true, fluxos: [], agentes: [] }
   }
 
   const lista = (fluxos ?? []) as unknown as AutomacaoFluxo[]
-  if (lista.length === 0) return { motor_ativo: true, execucoes: [] }
+  if (lista.length === 0) return { motor_ativo: true, fluxos: [], agentes: [] }
 
   const contexto = await montarContexto(supabase, evento.unit_id, evento.lead_id, {
     conversation_id: evento.conversation_id ?? null,
@@ -63,7 +72,7 @@ export async function despacharEvento(
     lista.map((fluxo) => executarFluxo(supabase, fluxo, contexto, evento.gatilho)),
   )
 
-  const execucoes = resultados.map((resultado, indice) => {
+  const fluxosResultados = resultados.map((resultado, indice) => {
     const fluxo = lista[indice]
     if (resultado.status === 'rejected') {
       return {
@@ -82,5 +91,53 @@ export async function despacharEvento(
     }
   })
 
-  return { motor_ativo: true, execucoes }
+  // ── Despachar para agentes de IA (monitores) ───────────────────────────────
+  let agentesResultados: ResultadoDespacho['agentes'] = []
+  try {
+    agentesResultados = await executarMonitoresParaEvento(supabase, evento)
+  } catch (e) {
+    console.error('[agentes] erro ao despachar monitores:', e)
+  }
+
+  return { motor_ativo: true, fluxos: fluxosResultados, agentes: agentesResultados }
+}
+
+// ---------------------------------------------------------------------------
+// Helpers para agentes de IA
+// ---------------------------------------------------------------------------
+
+async function executarMonitoresParaEvento(
+  supabase: SupabaseClient,
+  evento: EventoAutomacao,
+): Promise<ResultadoDespacho['agentes']> {
+  const iaAtiva = await isFlagAtiva('IA_ATIVA', supabase, evento.unit_id)
+  if (!iaAtiva) return []
+
+  const { data: agentes, error } = await supabase
+    .from('ia_agentes')
+    .select('id, nome')
+    .eq('unit_id', evento.unit_id)
+    .eq('status', 'aprovado')
+    .eq('tipo', 'monitor')
+
+  if (error || !agentes?.length) return []
+
+  const resultados = await Promise.allSettled(
+    agentes.map(async (agente) => {
+      try {
+        const analise = await analisarConversa(supabase, agente.id, evento.lead_id, evento.conversation_id ?? undefined)
+        const sucesso = analise.sucesso && analise.acoes.length > 0
+        return {
+          agente_id: agente.id,
+          agente_nome: agente.nome,
+          resultado: sucesso ? ('sucesso' as const) : ('falhou' as const),
+          motivo: sucesso ? null : (analise.erro ?? 'nenhuma ação'),
+        }
+      } catch (e) {
+        return { agente_id: agente.id, agente_nome: agente.nome, resultado: 'falhou' as const, motivo: (e as Error).message }
+      }
+    }),
+  )
+
+  return resultados.map((r) => r.status === 'fulfilled' ? r.value : { agente_id: '', agente_nome: '', resultado: 'falhou' as const, motivo: 'erro desconhecido' })
 }

@@ -193,6 +193,7 @@ const CONFIG_SECTIONS: ConfigSection[] = [
       { href: '/configuracoes/campos',       label: 'Campos do lead',   icon: <IcoCampos />,     gestorOnly: true  },
       { href: '/configuracoes/tags',         label: 'Tags',             icon: <IcoTags />,       gestorOnly: false },
       { href: '/configuracoes/automacoes/configurar', label: 'Automações', icon: <IcoAutomacoes />, gestorOnly: true  },
+      { href: '/configuracoes/agentes',         label: 'Agentes de IA',    icon: <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>, gestorOnly: true  },
       { href: '/configuracoes/chat-interno', label: 'Chat Interno',     icon: <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h6"/></svg>, gestorOnly: true },
     ],
   },

@@ -1025,3 +1025,131 @@ export interface Contato {
   criado_em:       string
   atualizado_em:   string
 }
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// V2.0-B: Agentes de IA (160)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+export type IaAgenteTipo = 'monitor' | 'assistente'
+export type IaAgenteStatus = 'rascunho' | 'aprovado' | 'pausado' | 'desativado'
+export type IaConhecimentoTipo = 'geral' | 'protocolo' | 'pergunta_frequente' | 'politica'
+export type IaAcaoNivel = 'observar' | 'sugerir' | 'executar'
+export type IaSugestaoStatus = 'pendente' | 'aprovada' | 'recusada' | 'expirada' | 'executada'
+
+export interface IaAgente {
+  id:               string
+  unit_id:          string
+  tipo:             IaAgenteTipo
+  nome:             string
+  identidade:       Record<string, unknown>
+  instrucoes:       string
+  funcionamento:    Record<string, unknown>
+  status:           IaAgenteStatus
+  aprovado_por:     string | null
+  aprovado_em:      string | null
+  versao:           number
+  criado_por:       string
+  criado_em:        string
+  atualizado_em:    string
+  modelo_id:        string | null
+  modelo_versao_id: string | null
+  sobreposicoes:    Record<string, unknown>
+  pausado_em:       string | null
+  pausado_motivo:   string | null
+}
+
+export interface IaAgenteConhecimento {
+  id:           string
+  agente_id:    string
+  titulo:       string
+  conteudo:     string
+  tipo:         IaConhecimentoTipo
+  ativo:        boolean
+  criado_em:    string
+  atualizado_em: string
+}
+
+export interface IaAgenteConhecimentoLink {
+  agente_id:       string
+  conhecimento_id: string
+}
+
+export interface IaAgenteAcao {
+  id:      string
+  agente_id: string
+  acao:    string
+  nivel:   IaAcaoNivel
+}
+
+export interface IaModeloAcao {
+  id:      string
+  modelo_id: string
+  acao:    string
+  nivel:   IaAcaoNivel
+}
+
+export interface IaModelo {
+  id:                     string
+  nome:                   string
+  descricao:              string | null
+  tipo:                   IaAgenteTipo
+  identidade:             Record<string, unknown>
+  instrucoes:             string
+  funcionamento:          Record<string, unknown>
+  sobreposicoes_permitidas: string[]
+  compartilhamento:       Record<string, unknown>
+  unit_id_origem:         string
+  criado_por:             string
+  criado_em:              string
+  ativo:                  boolean
+}
+
+export interface IaModeloVersao {
+  id:                     string
+  modelo_id:              string
+  versao:                 number
+  identidade:             Record<string, unknown>
+  instrucoes:             string
+  funcionamento:          Record<string, unknown>
+  regras:                 Record<string, unknown>[]
+  conhecimento:           Record<string, unknown>[]
+  acoes:                  Record<string, unknown>[]
+  sobreposicoes_permitidas: string[]
+  obrigatoria:            boolean
+  criado_por:             string
+  criado_em:              string
+  changelog:              string | null
+}
+
+export interface IaModeloCompartilhamento {
+  id:               string
+  modelo_id:        string
+  unit_id:          string | null
+  licenciado_id:    string | null
+  versao_adotada:   number
+  versoes_atraso:   number
+  compartilhado_em: string
+}
+
+export interface IaSugestao {
+  id:          string
+  execucao_id: string
+  agente_id:   string
+  unit_id:     string
+  lead_id:     string
+  acao:        string
+  parametros:  Record<string, unknown>
+  motivo:      string
+  status:      IaSugestaoStatus
+  decidido_por: string | null
+  decidido_em:  string | null
+  expira_em:    string
+  criado_em:    string
+}
+
+export interface UnidadeConfig {
+  unit_id:       string
+  ia_api_key:    string | null
+  criado_em:     string
+  atualizado_em: string
+}

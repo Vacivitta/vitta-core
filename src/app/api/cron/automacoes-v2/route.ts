@@ -113,9 +113,9 @@ async function despachar(
   resumo: { fluxos_executados: number; leads_processados: string[] },
 ): Promise<void> {
   const resultado = await despacharEvento(supabase, { gatilho, unit_id: unitId, lead_id: leadId })
-  if (resultado.execucoes.length === 0) return
+  if (resultado.fluxos.length === 0) return
 
-  resumo.fluxos_executados += resultado.execucoes.length
+  resumo.fluxos_executados += resultado.fluxos.length
   if (!resumo.leads_processados.includes(leadId)) resumo.leads_processados.push(leadId)
 }
 

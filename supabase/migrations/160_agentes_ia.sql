@@ -512,6 +512,31 @@ REVOKE EXECUTE ON FUNCTION public.fn_pausar_agentes_correcao_obrigatoria() FROM 
 GRANT  EXECUTE ON FUNCTION public.fn_pausar_agentes_correcao_obrigatoria() TO service_role;
 
 -- ═══════════════════════════════════════════════════════════════════════════════
+-- 11. Função de busca textual no conhecimento do agente
+-- ═══════════════════════════════════════════════════════════════════════════════
+
+CREATE OR REPLACE FUNCTION public.buscar_conhecimento_agente(
+  p_agente_id uuid,
+  p_query text,
+  p_limit int DEFAULT 5
+)
+RETURNS SETOF public.ia_agente_conhecimento
+LANGUAGE sql STABLE AS $$
+  SELECT *
+  FROM public.ia_agente_conhecimento
+  WHERE agente_id = p_agente_id
+    AND ativo = true
+    AND to_tsvector('portuguese', titulo || ' ' || conteudo) @@
+        websearch_to_tsquery('portuguese', p_query)
+  ORDER BY ts_rank(to_tsvector('portuguese', titulo || ' ' || conteudo),
+                   websearch_to_tsquery('portuguese', p_query)) DESC
+  LIMIT p_limit
+$$;
+
+REVOKE EXECUTE ON FUNCTION public.buscar_conhecimento_agente(uuid, text, int) FROM PUBLIC, anon;
+GRANT  EXECUTE ON FUNCTION public.buscar_conhecimento_agente(uuid, text, int) TO authenticated;
+
+-- ═══════════════════════════════════════════════════════════════════════════════
 -- Conferência final
 -- ═══════════════════════════════════════════════════════════════════════════════
 
