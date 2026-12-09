@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { buscarPerfil } from '@/lib/supabase/perfil'
+import { executarAcao } from '@/lib/automacoes-v2/acoes'
+import type { AcaoAutomacao, ContextoExecucao, ContextoAcao } from '@/lib/automacoes-v2/tipos'
 
 // ── POST: aprova sugestão ─────────────────────────────────────────────────────
 
@@ -41,7 +43,53 @@ export async function POST(
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 
-  // TODO: executar a ação via motor V2.0-A
+  // Executar a ação via motor V2.0-A
+  const resultado = await executarAcaoAprovada(supabase, sugestao)
 
-  return NextResponse.json({ ok: true, status: 'aprovada' })
+  // Atualizar sugestão com o resultado
+  await supabase
+    .from('ia_sugestoes')
+    .update({
+      status: resultado.ok ? 'executada' : 'recusada',
+    })
+    .eq('id', sugestaoId)
+
+  return NextResponse.json({
+    ok: true,
+    status: 'aprovada',
+    executada: resultado.ok,
+    erro: resultado.erro,
+  })
+}
+
+// ── Executar ação aprovada ───────────────────────────────────────────────────────
+
+async function executarAcaoAprovada(
+  supabase: ReturnType<typeof createClient>,
+  sugestao: { acao: string; parametros: Record<string, unknown>; lead_id: string; unit_id: string },
+): Promise<{ ok: boolean; erro?: string }> {
+  const acaoAutomacao: AcaoAutomacao = {
+    tipo: sugestao.acao as AcaoAutomacao['tipo'],
+    params: sugestao.parametros,
+  }
+
+  const contexto: ContextoExecucao = {
+    unit_id: sugestao.unit_id,
+    lead_id: sugestao.lead_id,
+    conversation_id: null,
+    dados_extras: { origem: 'sugestao_agente' },
+  }
+
+  const exec: ContextoAcao = {
+    fluxo_id: 'sugestao',
+    gatilho: 'mensagem_recebida',
+    profundidade: 0,
+  }
+
+  try {
+    const resultado = await executarAcao(supabase, acaoAutomacao, contexto, exec)
+    return { ok: resultado.ok, erro: resultado.erro }
+  } catch (err) {
+    return { ok: false, erro: err instanceof Error ? err.message : 'erro desconhecido' }
+  }
 }
