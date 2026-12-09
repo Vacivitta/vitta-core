@@ -7,6 +7,7 @@
  *
  * O motor de automação V2.0 só roda onde a flag `AUTOMACAO_V2_ATIVA` está
  * ligada; com a flag desligada, os eventos continuam indo para o motor atual.
+ * Os agentes de IA rodam onde a flag `IA_ATIVA` está ligada.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
@@ -19,6 +20,11 @@ interface FeatureFlag {
 const FLAGS: Record<string, FeatureFlag> = {
   AUTOMACAO_V2_ATIVA: {
     descricao: 'Usar o motor de automação V2.0 (no lugar do motor atual)',
+    padrao: false,
+    por_unidade: true,
+  },
+  IA_ATIVA: {
+    descricao: 'Agentes de IA ativos (monitor e assistente)',
     padrao: false,
     por_unidade: true,
   },
