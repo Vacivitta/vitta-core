@@ -67,8 +67,17 @@ export async function executarAcao(
     case 'abrir_ganho':
       return abrirGanho(supabase, acao, contexto)
 
+    case 'abrir_perdido':
+      return marcarPerdido(supabase, acao, contexto)
+
+    case 'reabrir_lead':
+      return reabrirLead(supabase, acao, contexto)
+
     case 'criar_tarefa':
       return criarTarefa(supabase, acao, contexto)
+
+    case 'remover_tarefa':
+      return removerTarefa(supabase, acao, contexto)
 
     case 'aguardar':
       return aguardar(acao)
@@ -403,6 +412,56 @@ async function criarTarefa(
     descricao: String(acao.params.descricao ?? ''),
     responsavel_id: acao.params.responsavel_id ? String(acao.params.responsavel_id) : null,
   })
+  if (error) return { ok: false, erro: error.message }
+  return { ok: true }
+}
+
+async function reabrirLead(
+  supabase: SupabaseClient,
+  acao: AcaoAutomacao,
+  contexto: ContextoExecucao,
+): Promise<AcaoResultado> {
+  const stageId = String(acao.params.stage_id ?? '')
+
+  // Reabrir o lead: status volta para aberto, stage para a anterior
+  const update: Record<string, unknown> = { status: 'aberto' }
+  if (stageId) update.stage_id = stageId
+
+  const { error } = await supabase
+    .from('leads')
+    .update(update)
+    .eq('id', contexto.lead_id)
+
+  if (error) return { ok: false, erro: error.message }
+
+  // Registrar histórico se houver stage de origem
+  if (stageId && contexto.lead?.stage_id) {
+    await supabase.from('lead_stage_history').insert({
+      lead_id: contexto.lead_id,
+      de_stage_id: contexto.lead.stage_id,
+      para_stage_id: stageId,
+      movido_por: null,
+      movido_via: 'reabertura_agente',
+    })
+  }
+
+  return { ok: true }
+}
+
+async function removerTarefa(
+  supabase: SupabaseClient,
+  acao: AcaoAutomacao,
+  contexto: ContextoExecucao,
+): Promise<AcaoResultado> {
+  const tarefaId = String(acao.params.tarefa_id ?? '')
+  if (!tarefaId) return { ok: false, erro: 'tarefa_id é obrigatório' }
+
+  const { error } = await supabase
+    .from('lead_tasks')
+    .delete()
+    .eq('id', tarefaId)
+    .eq('lead_id', contexto.lead_id)
+
   if (error) return { ok: false, erro: error.message }
   return { ok: true }
 }

@@ -52,8 +52,8 @@ test('tipos: toda condição tem rótulo', () => {
 test('tipos: toda ação tem rótulo', () => {
   const acoes = [
     'mover_etapa', 'marcar_perdido', 'enviar_modelo', 'adicionar_tag', 'remover_tag',
-    'atribuir', 'notificar', 'abrir_ganho', 'abrir_perdido', 'criar_tarefa',
-    'aguardar', 'ramificar', 'executar_fluxo',
+    'atribuir', 'notificar', 'abrir_ganho', 'abrir_perdido', 'reabrir_lead',
+    'criar_tarefa', 'remover_tarefa', 'aguardar', 'ramificar', 'executar_fluxo',
   ]
 
   for (const acao of acoes) {
