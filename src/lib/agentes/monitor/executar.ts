@@ -16,10 +16,12 @@
 // carrega essa origem.
 
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { montarContexto } from '../contexto'
+import { montarContexto, ContextoAgente } from '../contexto'
 import { anonimizarTexto, detectarDadosSaude } from '../conhecimento'
 import { ClienteIA, ChamadaLLM, ProvedorIA, ResultadoLLM } from '../cliente'
 import { buscarPerfil } from '@/lib/supabase/perfil'
+import { executarAcao } from '../automacoes-v2/acoes'
+import type { AcaoAutomacao, ContextoExecucao, ContextoAcao } from '../automacoes-v2/tipos'
 
 // ── Tipos ─────────────────────────────────────────────────────────────────────
 
@@ -383,22 +385,71 @@ async function processarAcaoProposta(
 
   // executar: rodar a ação pelo motor V2.0-A
   try {
-    // TODO: integrar com acoes.ts do motor V2.0-A
-    // await executarAcaoMotor(supabase, proposta.acao, proposta.parametros, leadId, unitId)
+    const resultado = await executarAcaoViaMotor(
+      supabase,
+      proposta,
+      ctx,
+      execucaoId ?? null,
+    )
 
     return {
       acao: proposta.acao,
       nivel: nivelFinal,
-      resultado: 'executada',
+      resultado: resultado.ok ? 'executada' as const : 'descartada' as const,
+      erro: resultado.erro,
     }
   } catch (err) {
     return {
       acao: proposta.acao,
       nivel: nivelFinal,
-      resultado: 'descartada',
+      resultado: 'descartada' as const,
       erro: err instanceof Error ? err.message : 'erro desconhecido',
     }
   }
+}
+
+// ── Execução via motor V2.0-A ──────────────────────────────────────────────────
+
+async function executarAcaoViaMotor(
+  supabase: SupabaseClient,
+  proposta: AcaoProposta,
+  ctx: ContextoAgente,
+  execucaoId: string | null,
+): Promise<{ ok: boolean; erro?: string }> {
+  const acaoAutomacao: AcaoAutomacao = {
+    tipo: proposta.acao as AcaoAutomacao['tipo'],
+    params: proposta.parametros,
+  }
+
+  const contexto: ContextoExecucao = {
+    unit_id: ctx.agente.unit_id,
+    lead_id: ctx.lead?.id ?? '',
+    conversation_id: undefined,
+    lead: ctx.lead
+      ? {
+          id: ctx.lead.id,
+          nome: ctx.lead.nome,
+          stage_id: ctx.lead.stage_id,
+          funnel_id: ctx.lead.funnel_id,
+          status: ctx.lead.status,
+          arquivado: ctx.lead.arquivado,
+          tags: ctx.lead.tags,
+        }
+      : undefined,
+    dados_extras: {
+      agente_id: ctx.agente.id,
+      execucao_id: execucaoId,
+    },
+  }
+
+  const exec: ContextoAcao = {
+    fluxo_id: execucaoId ?? ctx.agente.id,
+    gatilho: 'mensagem_recebida',
+    profundidade: 0,
+  }
+
+  const resultado = await executarAcao(supabase, acaoAutomacao, contexto, exec)
+  return { ok: resultado.ok, erro: resultado.erro }
 }
 
 // ── Verificação de limite de custo ────────────────────────────────────────────
