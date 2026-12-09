@@ -19,8 +19,6 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { montarContexto } from '../contexto'
 import { anonimizarTexto, detectarDadosSaude } from '../conhecimento'
 import { ClienteIA, ChamadaLLM, ProvedorIA, ResultadoLLM } from '../cliente'
-import { buscarPerfil } from '@/lib/supabase/perfil'
-import type { Profile } from '@/types/database'
 
 // ── Tipos ─────────────────────────────────────────────────────────────────────
 

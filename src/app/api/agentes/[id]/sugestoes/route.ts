@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { buscarPerfil } from '@/lib/supabase/perfil'
-import type { IaSugestao } from '@/types/database'
 
 // ── GET: sugestões de um agente ───────────────────────────────────────────────
 

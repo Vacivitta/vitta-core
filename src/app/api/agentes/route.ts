@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { buscarPerfil } from '@/lib/supabase/perfil'
-import type { IaAgente, IaAgenteConhecimento, IaAgenteAcao, IaModelo, IaSugestao, IaAgenteTipo } from '@/types/database'
 
 // ── GET: lista agentes da unidade ─────────────────────────────────────────────
 

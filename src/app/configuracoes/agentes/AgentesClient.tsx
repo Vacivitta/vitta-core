@@ -5,7 +5,6 @@ import type {
   IaAgente,
   IaAgenteConhecimento,
   IaAgenteAcao,
-  IaModelo,
   IaSugestao,
   IaAgenteTipo,
   IaAgenteStatus,
@@ -417,8 +416,6 @@ export default function AgentesClient({
             ) : (
               <SugestoesTab
                 sugestoes={sugestoes}
-                unitId={unitId}
-                agenteId={agenteAtivo.id}
                 onAtualizar={async () => {
                   // Recarregar sugestões
                   const res = await fetch(`/api/agentes/${agenteAtivo.id}/sugestoes`).then(r => r.json())
@@ -1125,7 +1122,6 @@ function AcoesTab({
         {todasAcoes.map(acao => {
           const selecionada = form.some(f => f.acao === acao.valor) || acoes.some(a => a.acao === acao.valor)
           const nivel = getNivel(acao.valor)
-          const travado = travas[acao.valor]?.includes(nivel)
 
           return (
             <div
@@ -1184,7 +1180,7 @@ function AcoesTab({
 
       {editando && (
         <p className="text-xs text-neutral-500 mt-3">
-          Ações marcadas com trava não podem ter nível "executar" porque envolvem comunicação direta com o paciente.
+          Ações marcadas com trava não podem ter nível executar porque envolvem comunicação direta com o paciente.
         </p>
       )}
     </div>
@@ -1234,13 +1230,9 @@ function ModelosTab({ agente }: { agente: IaAgente }) {
 
 function SugestoesTab({
   sugestoes,
-  unitId,
-  agenteId,
   onAtualizar,
 }: {
   sugestoes: IaSugestao[]
-  unitId: string
-  agenteId: string
   onAtualizar: () => void
 }) {
   const [aprovando, setAprovando] = useState<string | null>(null)
