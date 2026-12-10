@@ -729,6 +729,7 @@ export interface AutomationRunComLead extends AutomationRun {
 /** O evento que dispara o fluxo. */
 export type TriggerAutomacao =
   | 'mensagem_recebida'
+  | 'mensagem_enviada'
   | 'etapa_movida'
   | 'orcamento_criado'
   | 'orcamento_enviado'
@@ -740,6 +741,9 @@ export type TriggerAutomacao =
   | 'data_chegou'
   | 'data_dia_anterior'
   | 'lead_criado'
+  | 'lead_ganho'
+  | 'lead_perdido'
+  | 'lead_reaberto'
   | 'lead_arquivado'
   | 'lead_desarquivado'
   | 'lead_verificado'

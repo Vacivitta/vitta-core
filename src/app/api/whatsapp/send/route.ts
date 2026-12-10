@@ -6,6 +6,7 @@ import { destinoQr, enviarPorQrCode } from '@/lib/whatsapp/envio-qrcode'
 import { runWaAutomation }          from '@/lib/whatsapp/automation'
 import { getAccessibleConversation } from '@/lib/auth/access'
 import { resumoErro } from '@/lib/log-seguro'
+import { despacharEvento } from '@/lib/automacoes-v2'
 
 const META_API_URL = 'https://graph.facebook.com/v20.0'
 
@@ -54,7 +55,7 @@ export async function POST(req: NextRequest) {
   // Busca a conversa para obter o número de destino
   const { data: conv, error: convErr } = await supabase
     .from('wa_conversations')
-    .select('id, wa_phone, unit_id, conexao_id, tipo, assigned_to')
+    .select('id, wa_phone, unit_id, conexao_id, tipo, assigned_to, lead_id')
     .eq('id', conversation_id)
     .single()
 
@@ -160,6 +161,21 @@ export async function POST(req: NextRequest) {
   // Automação "atendente respondeu" (ex.: mover para Em atendimento): só para
   // mensagem digitada. Template disparado não é resposta ao paciente.
   if (type === 'text') await runWaAutomation(supabase, 'outbound_message', conv.unit_id, conversation_id)
+
+  // Dispatch v2: mensagem_enviada
+  if (conv.lead_id) {
+    try {
+      await despacharEvento(supabase, {
+        gatilho: 'mensagem_enviada',
+        lead_id: conv.lead_id,
+        unit_id: conv.unit_id,
+        conversation_id: conversation_id,
+        dados_extras: { tipo: type, template_name: template_name ?? null },
+      })
+    } catch (e) {
+      console.error('[WA send] despacharEvento:', e instanceof Error ? e.message : String(e))
+    }
+  }
 
   return NextResponse.json({ success: true, message_id: waMessageId, db_id: msg?.id ?? null })
 }

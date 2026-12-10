@@ -11,6 +11,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { cronAutorizado } from '@/lib/auth/cron'
 import { createClient } from '@supabase/supabase-js'
+import { despacharEvento } from '@/lib/automacoes-v2'
 
 export const maxDuration = 30
 
@@ -87,6 +88,18 @@ async function handler(req: NextRequest) {
         .from('quotes')
         .update({ status: 'expirado' })
         .eq('id', q.id)
+
+      // Dispatch v2: orcamento_expirado
+      try {
+        await despacharEvento(supabase, {
+          gatilho: 'orcamento_expirado',
+          lead_id: q.lead_id ?? '',
+          unit_id: q.unit_id,
+          dados_extras: { quote_id: q.id, quote_numero: q.numero ?? null },
+        })
+      } catch (e) {
+        console.error('[check-expiring] despacharEvento:', e instanceof Error ? e.message : String(e))
+      }
 
       expired++
       notified++

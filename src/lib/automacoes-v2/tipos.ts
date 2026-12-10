@@ -36,6 +36,7 @@ export type {
 
 export const TRIGGER_LABELS: Record<TriggerAutomacao, string> = {
   mensagem_recebida:    'Mensagem recebida',
+  mensagem_enviada:     'Mensagem enviada',
   etapa_movida:         'Etapa movida',
   orcamento_criado:     'Orçamento criado',
   orcamento_enviado:    'Orçamento enviado',
@@ -47,6 +48,9 @@ export const TRIGGER_LABELS: Record<TriggerAutomacao, string> = {
   data_chegou:          'Data chegou',
   data_dia_anterior:    'Dia anterior à data',
   lead_criado:          'Lead criado',
+  lead_ganho:           'Lead ganho',
+  lead_perdido:         'Lead perdido',
+  lead_reaberto:        'Lead reaberto',
   lead_arquivado:       'Lead arquivado',
   lead_desarquivado:    'Lead desarquivado',
   lead_verificado:      'Verificação periódica',

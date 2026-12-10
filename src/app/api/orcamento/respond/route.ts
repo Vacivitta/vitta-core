@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
-import type { AutomationTrigger, QuoteStatus } from '@/types/database'
+import type { AutomationTrigger, QuoteStatus, TriggerAutomacao } from '@/types/database'
 import { enviarModeloParaConversa } from '@/lib/automacoes/enviar-modelo'
 import { registrarExecucao, type ResultadoAutomacao } from '@/lib/automacoes/execucao'
+import { despacharEvento } from '@/lib/automacoes-v2'
 
 // POST /api/orcamento/respond
 // Body: { token: string, status: AutomationTrigger, motivo?: string }
@@ -96,6 +97,19 @@ export async function POST(req: NextRequest) {
       p_motivo:       motivo ?? null,
     })
     if (autoErr) console.error('[orcamento/respond] execute_quote_automation:', autoErr.message)
+
+    // ── 3b. Dispatch v2: quote_<status> ─────────────────────────────────────
+    try {
+      await despacharEvento(supabase, {
+        gatilho: `orcamento_${status}` as TriggerAutomacao,
+        lead_id: leadId,
+        unit_id: quote.unit_id,
+        dados_extras: { quote_id: quote.id, quote_status: status, quote_numero: quote.numero ?? null },
+      })
+    } catch (e) {
+      console.error('[orcamento/respond] despacharEvento:', e instanceof Error ? e.message : String(e))
+    }
+
     // Copiar o link de novo repete 'enviado': o modelo só vai na primeira vez.
     if (status === 'criado' || quote.status !== status) {
       await enviarModeloDaRegra(supabase, quote.unit_id, leadId, status)

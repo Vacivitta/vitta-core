@@ -6,6 +6,7 @@ import { canAccessUnit }            from '@/lib/auth/access'
 import { buscarConversaPorTelefone, buscarLeadPorTelefone } from '@/lib/whatsapp/telefone'
 import { formatarTelefone, normalizarTelefone } from '@/lib/telefone'
 import { resumoErro } from '@/lib/log-seguro'
+import { despacharEvento } from '@/lib/automacoes-v2'
 
 const META_API_URL = 'https://graph.facebook.com/v20.0'
 
@@ -191,6 +192,21 @@ export async function POST(req: NextRequest) {
       await supabase.from('leads')
         .update({ wa_optin_at: now })
         .in('id', leads.map(l => l.id))
+    }
+  }
+
+  // 6. Dispatch v2: template_enviado (mensagem automática de abertura)
+  if (conv.lead_id) {
+    try {
+      await despacharEvento(supabase, {
+        gatilho: 'mensagem_enviada',
+        lead_id: conv.lead_id,
+        unit_id,
+        conversation_id: conv.id,
+        dados_extras: { tipo: 'template', template_name, origem: 'start_conversation' },
+      })
+    } catch (e) {
+      console.error('[start-conv] despacharEvento:', e instanceof Error ? e.message : String(e))
     }
   }
 
