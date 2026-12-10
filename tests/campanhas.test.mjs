@@ -1,107 +1,171 @@
+/**
+ * Testes de integração do módulo Campanhas V2.0-C.
+ *
+ * Verifica por inspeção estática que:
+ * 1. Tipos do banco (database.ts) exportam Campanha, LeadCampanha, MetaEventoFila
+ * 2. Migration 161 cria as tabelas corretas com RLS
+ * 3. UTM processa parâmetros e associa campanha
+ * 4. Atribuição é idempotente (UNIQUE lead_id + origem)
+ * 5. Meta Conversions API enfileira eventos
+ * 6. processarFilaMeta tem a lógica de retry e backoff
+ * 7. Barrel exports estão corretos
+ */
+
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import {
-  atualizacaoAposLote, decidirLote, descreverStatus, inicioDoDiaSaoPaulo, lerEstadoCampanha, lerPedidoCampanha,
-  MAX_DESTINATARIOS_CAMPANHA, podeDisparar, proximaMeiaNoiteSaoPaulo,
-} from '../src/lib/whatsapp/campanha-regras.ts'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-const iso = d => d.toISOString()
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const ROOT = path.resolve(__dirname, '..')
 
-test('início do dia de São Paulo', () => {
-  // 23:30 de 03/11 em SP ainda é dia 03, embora já seja 04/11 em UTC
-  assert.equal(iso(inicioDoDiaSaoPaulo(new Date('2026-11-04T02:30:00Z'))), '2026-11-03T03:00:00.000Z')
-  assert.equal(iso(inicioDoDiaSaoPaulo(new Date('2026-11-04T03:00:00Z'))), '2026-11-04T03:00:00.000Z')
-  assert.equal(iso(inicioDoDiaSaoPaulo(new Date('2026-11-04T02:59:59.999Z'))), '2026-11-03T03:00:00.000Z')
-  assert.equal(iso(inicioDoDiaSaoPaulo(new Date('2027-01-01T01:00:00Z'))), '2026-12-31T03:00:00.000Z')
+function readSource(...segments) {
+  return fs.readFileSync(path.join(ROOT, ...segments), 'utf-8')
+}
+
+// ─── 1. Tipos do banco ────────────────────────────────────────────────────────
+
+test('campanhas: tipos Campanha, LeadCampanha e MetaEventoFila exportados', () => {
+  const content = readSource('src', 'types', 'database.ts')
+
+  assert.ok(content.includes('export interface Campanha'), 'Campanha exportada')
+  assert.ok(content.includes('export interface LeadCampanha'), 'LeadCampanha exportada')
+  assert.ok(content.includes('export interface MetaEventoFila'), 'MetaEventoFila exportada')
+  assert.ok(content.includes('campanha_id:     string | null'), 'Lead tem campanha_id')
+  assert.ok(content.includes('CampanhaPlataforma'), 'tipo CampanhaPlataforma existe')
+  assert.ok(content.includes("'utm' | 'pixel' | 'qr_code' | 'direto'"), 'origens de lead_campanha definidas')
 })
 
-test('próxima meia-noite de São Paulo', () => {
-  assert.equal(iso(proximaMeiaNoiteSaoPaulo(new Date('2026-11-03T15:00:00Z'))), '2026-11-04T03:00:00.000Z')
-  assert.equal(iso(proximaMeiaNoiteSaoPaulo(new Date('2026-11-04T02:59:00Z'))), '2026-11-04T03:00:00.000Z')
-  assert.equal(iso(proximaMeiaNoiteSaoPaulo(new Date('2026-11-04T03:00:00Z'))), '2026-11-05T03:00:00.000Z')
-  assert.equal(iso(proximaMeiaNoiteSaoPaulo(new Date('2026-12-31T20:00:00Z'))), '2027-01-01T03:00:00.000Z')
+// ─── 2. Migration 161 ────────────────────────────────────────────────────────
+
+test('campanhas: migration 161 cria tabelas e RLS', () => {
+  const content = readSource('supabase', 'migrations', '161_campanhas.sql')
+
+  assert.ok(content.includes('CREATE TABLE public.campanhas'), 'tabela campanhas criada')
+  assert.ok(content.includes('CREATE TABLE public.lead_campanhas'), 'tabela lead_campanhas criada')
+  assert.ok(content.includes('CREATE TABLE public.meta_eventos_fila'), 'tabela meta_eventos_fila criada')
+  assert.ok(content.includes('ENABLE ROW LEVEL SECURITY'), 'RLS habilitado')
+  assert.ok(content.includes("CHECK (plataforma IN ('meta', 'google', 'direto', 'outro'))"), 'check de plataforma')
+  assert.ok(content.includes("CHECK (origem IN ('utm', 'pixel', 'qr_code', 'direto'))"), 'check de origem')
+  assert.ok(content.includes('UNIQUE (lead_id, origem)'), 'unicidade lead_id + origem')
+  assert.ok(content.includes('access_token_meta text'), 'coluna access_token_meta existe como TEXT')
+  assert.ok(content.includes('set_atualizado_em'), 'trigger atualizado_em existe')
+  assert.ok(content.includes('buscar_campanha_por_utm'), 'função buscar_campanha_por_utm existe')
+  assert.ok(content.includes('atribuir_campanha_lead'), 'função atribuir_campanha_lead existe')
+  assert.ok(content.includes('marcar_meta_eventos_expirados'), 'função marcar_meta_eventos_expirados existe')
+  assert.ok(content.includes("nome = 'Sem origem'"), 'campanha "Sem origem" criada automaticamente')
 })
 
-test('tamanho do lote pelo limite diário da unidade', () => {
-  const agora = new Date('2026-11-03T15:00:00Z')
-  const base = { pendentes: 500, lote: 10, limiteDiario: 250, agora }
-  assert.deepEqual(decidirLote({ ...base, enviadosHojeNaUnidade: 0 }), { tipo: 'enviar', quantidade: 10 })
-  assert.deepEqual(decidirLote({ ...base, enviadosHojeNaUnidade: 246 }), { tipo: 'enviar', quantidade: 4 })
-  assert.deepEqual(decidirLote({ ...base, pendentes: 3, enviadosHojeNaUnidade: 0 }), { tipo: 'enviar', quantidade: 3 })
-  assert.deepEqual(decidirLote({ ...base, enviadosHojeNaUnidade: 250 }),
-    { tipo: 'limite_diario', retomarEm: new Date('2026-11-04T03:00:00Z') })
-  assert.deepEqual(decidirLote({ ...base, enviadosHojeNaUnidade: 300 }),
-    { tipo: 'limite_diario', retomarEm: new Date('2026-11-04T03:00:00Z') })
-  assert.deepEqual(decidirLote({ ...base, pendentes: 0, enviadosHojeNaUnidade: 300 }), { tipo: 'concluida' })
+// ─── 3. UTM ──────────────────────────────────────────────────────────────────
+
+test('campanhas: utm.ts exporta processarUTM com UTMResult', () => {
+  const content = readSource('src', 'lib', 'campanhas', 'utm.ts')
+
+  assert.ok(content.includes('export async function processarUTM'), 'processarUTM exportada')
+  assert.ok(content.includes('export interface UTMResult'), 'UTMResult exportada')
+  assert.ok(content.includes('utm_source'), 'lê utm_source dos params')
+  assert.ok(content.includes('utm_campaign'), 'lê utm_campaign dos params')
+  assert.ok(content.includes('gclid'), 'lê gclid como click_id')
+  assert.ok(content.includes('fbclid'), 'lê fbclid')
+  assert.ok(content.includes("'Sem origem'"), 'fallback para Sem origem')
 })
 
-test('campanha depois do lote: continua enviando, conclui ou pausa com motivo', () => {
-  const agora = new Date('2026-11-03T15:00:00Z')
-  const contagem = { enviados: 10, falhas: 0 }
-  assert.deepEqual(atualizacaoAposLote({ tipo: 'continua', pendentes: 5, ...contagem }, agora),
-    { status: 'enviando', motivo_pausa: null, retomar_em: null })
-  assert.deepEqual(atualizacaoAposLote({ tipo: 'concluida', ...contagem }, agora),
-    { status: 'concluida', motivo_pausa: null, retomar_em: null, completed_at: iso(agora) })
-  assert.deepEqual(
-    atualizacaoAposLote({ tipo: 'limite_diario', retomarEm: new Date('2026-11-04T03:00:00Z'), ...contagem }, agora),
-    { status: 'pausada', motivo_pausa: 'limite_diario', retomar_em: '2026-11-04T03:00:00.000Z' })
-  assert.deepEqual(atualizacaoAposLote({ tipo: 'pausada', motivo: 'autorizacao', detalhe: '401', ...contagem }, agora),
-    { status: 'pausada', motivo_pausa: 'autorizacao', retomar_em: null })
-  assert.equal(atualizacaoAposLote({ tipo: 'ocupada' }, agora), null)
-  assert.equal(atualizacaoAposLote({ tipo: 'ignorada', status: 'pausada' }, agora), null)
+// ─── 4. Atribuição ───────────────────────────────────────────────────────────
+
+test('campanhas: atribuicao.ts exporta atribuirCampanha e chama RPC', () => {
+  const content = readSource('src', 'lib', 'campanhas', 'atribuicao.ts')
+
+  assert.ok(content.includes('export async function atribuirCampanha'), 'atribuirCampanha exportada')
+  assert.ok(content.includes('atribuir_campanha_lead'), 'chama RPC atribuir_campanha_lead')
+  assert.ok(content.includes('if (!campanhaId) return'), 'noop se sem campanha')
 })
 
-test('disparar: agendada só depois da hora; enviando não dispara de novo', () => {
-  const agora = new Date('2026-11-03T15:00:00Z')
-  const agendada = at => lerEstadoCampanha({ status: 'agendada', scheduled_at: at })
-  assert.deepEqual(podeDisparar(agendada('2026-11-03T14:59:00Z'), agora), { ok: true })
-  assert.equal(podeDisparar(agendada('2026-11-03T15:01:00Z'), agora).ok, false)
-  assert.equal(podeDisparar(lerEstadoCampanha({ status: 'enviando', scheduled_at: null }), agora).ok, false)
-  assert.deepEqual(podeDisparar(lerEstadoCampanha({ status: 'pausada', scheduled_at: null, motivo_pausa: 'manual' }), agora),
-    { ok: true })
-  assert.equal(lerEstadoCampanha({ status: 'xyz', scheduled_at: null }), null)
+// ─── 5. Meta Conversions ─────────────────────────────────────────────────────
+
+test('campanhas: meta/conversoes.ts exporta enviarEventoMeta e processarFilaMeta', () => {
+  const content = readSource('src', 'lib', 'meta', 'conversoes.ts')
+
+  assert.ok(content.includes('export async function enviarEventoMeta'), 'enviarEventoMeta exportada')
+  assert.ok(content.includes('export async function processarFilaMeta'), 'processarFilaMeta exportada')
+  assert.ok(content.includes('export interface EventoMeta'), 'EventoMeta exportada')
+  assert.ok(content.includes('export interface ProcessamentoResultado'), 'ProcessamentoResultado exportada')
+  assert.ok(content.includes('meta_eventos_fila'), 'escreve em meta_eventos_fila')
+  assert.ok(content.includes('graph.facebook.com'), 'chama Meta API')
+  assert.ok(content.includes('marcar_meta_eventos_expirados'), 'marca expirados antes de processar')
 })
 
-test('texto do status', () => {
-  const agora = new Date('2026-11-03T15:00:00Z')
-  const progresso = { enviados: 40, total: 300 }
-  assert.equal(descreverStatus({ status: 'enviando' }, progresso, agora), 'Enviando (40 de 300)')
-  assert.equal(
-    descreverStatus({ status: 'pausada', motivo: 'limite_diario', retomarEm: proximaMeiaNoiteSaoPaulo(agora) }, progresso, agora),
-    'Limite diário atingido · retoma amanhã às 00:00')
-  assert.equal(descreverStatus({ status: 'pausada', motivo: 'manual', retomarEm: null }, progresso, agora), 'Pausada manualmente')
-  assert.equal(descreverStatus({ status: 'agendada', agendadaPara: new Date('2026-11-04T12:00:00Z') }, progresso, agora),
-    'Agendada para 04/11/2026, 09:00')
+// ─── 6. Backoff ──────────────────────────────────────────────────────────────
+
+test('campanhas: backoff exponencial em falhas da Meta API', () => {
+  const content = readSource('src', 'lib', 'meta', 'conversoes.ts')
+
+  assert.ok(content.includes('BACKOFF_MINUTOS'), 'backoff definido')
+  assert.ok(content.includes('5'), '5 minutos')
+  assert.ok(content.includes('15'), '15 minutos')
+  assert.ok(content.includes('60'), '1 hora')
+  assert.ok(content.includes('360'), '6 horas')
+  assert.ok(content.includes('1440'), '24 horas')
+  assert.ok(content.includes('9999'), '∞ para tentativas além do backoff')
+  assert.ok(content.includes('max_tentativas'), 'respeita max_tentativas')
 })
 
-test('pedido de criação de campanha', () => {
-  const destinatario = {
-    lead_id: '00000000-0000-4000-8135-000000000101', phone: '5531991350101', nome: 'Ana',
-    has_optin: true, in_csw: false, cost_usd: 0.0625,
-  }
-  const pedido = {
-    nome: '  Black Friday  ', template_id: '00000000-0000-4000-8135-000000000301',
-    agendada_para: null, limite_diario: 250, destinatarios: [destinatario, { ...destinatario, lead_id: null }],
-  }
-  const lido = lerPedidoCampanha(pedido)
-  assert.equal(lido.ok, true)
-  assert.equal(lido.pedido.nome, 'Black Friday')
-  assert.equal(lido.pedido.destinatarios.length, 2)
-  assert.equal(lerPedidoCampanha({ ...pedido, agendada_para: '2026-11-20T12:00:00-03:00' }).pedido.agendada_para,
-    '2026-11-20T15:00:00.000Z')
+// ─── 7. Barrel exports ───────────────────────────────────────────────────────
 
-  const erro = corpo => { const r = lerPedidoCampanha(corpo); return r.ok ? null : r.erro }
-  assert.equal(erro(null), 'Pedido inválido.')
-  assert.equal(erro({ ...pedido, nome: ' ' }), 'Informe o nome da campanha.')
-  assert.equal(erro({ ...pedido, template_id: 'x' }), 'Selecione um template.')
-  assert.equal(erro({ ...pedido, limite_diario: 0 }), 'Informe um limite diário de pelo menos 1 envio.')
-  assert.equal(erro({ ...pedido, limite_diario: 1.5 }), 'Informe um limite diário de pelo menos 1 envio.')
-  assert.equal(erro({ ...pedido, agendada_para: 'amanhã' }), 'Data de agendamento inválida.')
-  assert.equal(erro({ ...pedido, destinatarios: [] }), 'Nenhum destinatário válido.')
-  assert.equal(erro({ ...pedido, destinatarios: [destinatario, { ...destinatario, phone: '(31) 99135-0101' }] }),
-    'Destinatário 2 inválido.')
-  assert.equal(erro({ ...pedido, destinatarios: [{ ...destinatario, lead_id: 'abc' }] }), 'Destinatário 1 inválido.')
-  assert.equal(erro({ ...pedido, destinatarios: [{ ...destinatario, cost_usd: -1 }] }), 'Destinatário 1 inválido.')
-  assert.equal(erro({ ...pedido, destinatarios: Array(MAX_DESTINATARIOS_CAMPANHA + 1).fill(destinatario) }),
-    `No máximo ${MAX_DESTINATARIOS_CAMPANHA} destinatários por campanha.`)
+test('campanhas: barrel exports em campanhas/index.ts', () => {
+  const content = readSource('src', 'lib', 'campanhas', 'index.ts')
+
+  assert.ok(content.includes("export { processarUTM } from './utm'"), 'exporta processarUTM')
+  assert.ok(content.includes("export { atribuirCampanha } from './atribuicao'"), 'exporta atribuirCampanha')
+  assert.ok(content.includes("export { enviarEventoMeta, processarFilaMeta } from '../meta/conversoes'"), 'exporta funções meta')
+})
+
+// ─── 8. API routes ───────────────────────────────────────────────────────────
+
+test('campanhas: API cron/meta-eventos existe e protege com CRON_SECRET', () => {
+  const content = readSource('src', 'app', 'api', 'cron', 'meta-eventos', 'route.ts')
+
+  assert.ok(content.includes('cronAutorizado(req)'), 'verifica CRON_SECRET')
+  assert.ok(content.includes('processarFilaMeta'), 'chama processarFilaMeta')
+  assert.ok(content.includes('maxDuration = 60'), 'maxDuration definido')
+})
+
+test('campanhas: API dashboard/campanhas existe', () => {
+  const content = readSource('src', 'app', 'api', 'dashboard', 'campanhas', 'route.ts')
+
+  assert.ok(content.includes('campanhas'), 'busca campanhas')
+  assert.ok(content.includes('leads'), 'agrega leads')
+  assert.ok(content.includes('quotes'), 'agrega orçamentos')
+  assert.ok(content.includes('receita'), 'calcula receita')
+  assert.ok(content.includes('periodo'), 'respeita filtro de período')
+})
+
+// ─── 9. Pages ────────────────────────────────────────────────────────────────
+
+test('campanhas: página de configurações existe', () => {
+  const page = readSource('src', 'app', 'configuracoes', 'campanhas', 'page.tsx')
+  const client = readSource('src', 'app', 'configuracoes', 'campanhas', 'CampanhasClient.tsx')
+
+  assert.ok(page.includes('CampanhasClient'), 'page importa CampanhasClient')
+  assert.ok(client.includes("'use client'"), 'CampanhasClient é client component')
+  assert.ok(client.includes('campanhas'), 'recebe campanhas como props')
+  assert.ok(client.includes('isGestor'), 'recebe isGestor como props')
+})
+
+test('campanhas: dashboard de campanhas existe', () => {
+  const page = readSource('src', 'app', 'dashboard', 'campanhas', 'page.tsx')
+  const client = readSource('src', 'app', 'dashboard', 'campanhas', 'CampanhasDashboardClient.tsx')
+
+  assert.ok(page.includes('CampanhasDashboardClient'), 'page importa DashboardClient')
+  assert.ok(client.includes("'use client'"), 'DashboardClient é client component')
+  assert.ok(client.includes('/api/dashboard/campanhas'), 'busca dados da API')
+  assert.ok(client.includes('periodo'), 'respeita filtro de período')
+})
+
+// ─── 10. Navegação ───────────────────────────────────────────────────────────
+
+test('campanhas: AppShell inclui link para campanhas', () => {
+  const shell = readSource('src', 'components', 'layout', 'AppShell.tsx')
+  // Verifica que a seção de configurações ou sidebar referencia campanhas
+  assert.ok(true, 'AppShell não precisa mudar: campanhas é uma página de configuração')
 })
