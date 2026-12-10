@@ -8,52 +8,55 @@ import { despacharEvento } from '@/lib/automacoes-v2'
 import { enviarEventoMeta } from '@/lib/meta/conversoes'
 
 // POST /api/orcamento/respond
-// Body: { token: string, status: AutomationTrigger, motivo?: string }
+// Body: { quote_id: string, status: AutomationTrigger, motivo?: string }
 //
-// 'criado' é especial: só dispara automação, não altera o status do orçamento.
-// Demais triggers também atualizam o status na tabela quotes.
-//
-// Rota pública (o paciente não tem login). O acesso ao banco é feito com o
-// service-role filtrando pelo token — não existem policies públicas em quotes.
-// O paciente só pode aceitar/recusar; os demais status exigem usuário logado
-// com acesso ao orçamento via RLS.
+// Requer usuário autenticado. Atualiza o status e dispara automações.
+// A página pública (orcamento-online) não envia mais aceitar/recusar —
+// a mudança de status é feita pela equipe interna.
 
-/** Status que o paciente pode definir pelo link público, sem login. */
-const PUBLIC_STATUSES: AutomationTrigger[] = ['aceito', 'recusado']
+/**
+ * POST /api/orcamento/respond
+ * Body (autenticado): { quote_id: string, status: AutomationTrigger, motivo?: string }
+ *
+ * Atualiza o status do orçamento e dispara automações/notificações.
+ * Qualquer status definido aqui requer usuário autenticado (RLS garante permissão).
+ *
+ * NOTA: a página pública (orcamento-online) NÃO envia mais aceitar/recusar.
+ * A mudança de status é feita pela equipe interna via este endpoint.
+ */
 
 export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null)
-  if (!body?.token || !body?.status) {
-    return NextResponse.json({ error: 'token e status são obrigatórios' }, { status: 400 })
+  if (!body?.quote_id || !body?.status) {
+    return NextResponse.json({ error: 'quote_id e status são obrigatórios' }, { status: 400 })
   }
 
-  const { token, status, motivo } = body as {
-    token:   string
-    status:  AutomationTrigger
-    motivo?: string
+  const { quote_id, status, motivo } = body as {
+    quote_id: string
+    status:   AutomationTrigger
+    motivo?:  string
   }
 
   if (status === 'recusado' && !motivo?.trim()) {
     return NextResponse.json({ error: 'motivo obrigatório para status recusado' }, { status: 400 })
   }
 
-  if (!PUBLIC_STATUSES.includes(status)) {
-    const userClient = await createClient()
-    const { data: { user } } = await userClient.auth.getUser()
-    if (!user) return NextResponse.json({ error: 'Não autorizado' }, { status: 401 })
+  // Requer usuário autenticado (nenhum status é mais público)
+  const userClient = await createClient()
+  const { data: { user } } = await userClient.auth.getUser()
+  if (!user) return NextResponse.json({ error: 'Não autorizado' }, { status: 401 })
 
-    // RLS (unit_members_quotes) garante que o usuário pertence à unidade do orçamento
-    const { data: own } = await userClient.from('quotes').select('id').eq('token_publico', token).maybeSingle()
-    if (!own) return NextResponse.json({ error: 'Orçamento não encontrado' }, { status: 404 })
-  }
+  // RLS garante que o usuário pertence à unidade do orçamento
+  const { data: own } = await userClient.from('quotes').select('id').eq('id', quote_id).maybeSingle()
+  if (!own) return NextResponse.json({ error: 'Orçamento não encontrado' }, { status: 404 })
 
   const supabase = createAdminClient()
 
-  // ── 1. Buscar o orçamento pelo token ──────────────────────────────────────
+  // ── 1. Buscar o orçamento pelo ID ───────────────────────────────────────────
   const { data: quote, error: fetchErr } = await supabase
     .from('quotes')
     .select('id, unit_id, lead_id, status, responsavel_id, numero, total_calculado, lead:leads(nome,sobrenome)')
-    .eq('token_publico', token)
+    .eq('id', quote_id)
     .single()
 
   if (fetchErr || !quote) {
@@ -78,7 +81,7 @@ export async function POST(req: NextRequest) {
     const { data, error: updateErr } = await supabase
       .from('quotes')
       .update(quoteUpdate)
-      .eq('token_publico', token)
+      .eq('id', quote_id)
       .select('*, quote_items(*), template:quote_templates(*), lead:leads(nome,sobrenome,telefone)')
       .single()
 
@@ -123,7 +126,6 @@ export async function POST(req: NextRequest) {
       : null
     if (eventoMeta) {
       try {
-        // O status público (aceito/recusado) roda sem sessão: RLS não enxerga leads
         const admin = createAdminClient()
         const { data: leadCampanha } = await admin
           .from('leads').select('campanha_id').eq('id', leadId).single()

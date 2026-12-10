@@ -7,6 +7,16 @@ import { QUOTE_STATUS_LABELS } from '@/types/database'
 import EnviarOrcamentoDialog from '@/components/orcamento/EnviarOrcamentoDialog'
 import QuoteModal, { StatusBadge, StatCard, type PatientOption, type QuoteRow } from '@/components/orcamento/QuoteModal'
 
+const STATUS_CSS: Record<string, React.CSSProperties> = {
+  rascunho:      { background: 'var(--status-rascunho-bg)',     color: 'var(--status-rascunho-text)' },
+  enviado:       { background: 'var(--status-enviado-bg)',      color: 'var(--status-enviado-text)' },
+  visualizado:   { background: 'var(--status-visualizado-bg)',  color: 'var(--status-visualizado-text)' },
+  aceito:        { background: 'var(--status-aceito-bg)',       color: 'var(--status-aceito-text)' },
+  recusado:      { background: 'var(--status-recusado-bg)',     color: 'var(--status-recusado-text)' },
+  em_negociacao: { background: 'var(--status-negociacao-bg)',    color: 'var(--status-negociacao-text)' },
+  expirado:      { background: 'var(--status-expirado-bg)',     color: 'var(--status-expirado-text)' },
+}
+
 // Tipos usados pelo page.tsx (o formulário vive em components/orcamento/QuoteModal)
 export type { PatientOption, LeadOption, QuoteRow } from '@/components/orcamento/QuoteModal'
 
@@ -111,14 +121,28 @@ export default function OrcamentosClient({
     setQuotes(prev => prev.filter(x => x.id !== q.id))
   }
 
+  async function handleStatusChange(q: QuoteRow, novoStatus: QuoteStatus) {
+    const res = await fetch('/api/orcamento/respond', {
+      method:  'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body:    JSON.stringify({ quote_id: q.id, status: novoStatus }),
+    })
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}))
+      alert(err.error || 'Erro ao atualizar status')
+      return
+    }
+    setQuotes(prev => prev.map(x => x.id === q.id ? { ...x, status: novoStatus } : x))
+  }
+
   async function handleCopyLink(q: QuoteRow) {
     const url = `${window.location.origin}/orcamento/ver/${q.token_publico}`
 
     if (q.status === 'rascunho') {
       const res = await fetch('/api/orcamento/respond', {
-        method: 'POST',
+        method:  'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token: q.token_publico, status: 'enviado' }),
+        body:    JSON.stringify({ quote_id: q.id, status: 'enviado' }),
       })
       if (res.ok) {
         setQuotes(prev => prev.map(x =>
@@ -282,7 +306,16 @@ export default function OrcamentosClient({
                     </div>
                   </td>
                   <td className="px-4 py-3.5 text-center">
-                    <StatusBadge status={q.status} />
+                    <select
+                      value={q.status}
+                      onChange={e => handleStatusChange(q, e.target.value as QuoteStatus)}
+                      className="text-[11px] font-bold px-2 py-1 rounded-full border-0 cursor-pointer"
+                      style={STATUS_CSS[q.status]}
+                    >
+                      {(Object.keys(QUOTE_STATUS_LABELS) as QuoteStatus[]).map(s => (
+                        <option key={s} value={s}>{QUOTE_STATUS_LABELS[s]}</option>
+                      ))}
+                    </select>
                   </td>
                   <td className="px-4 py-3.5 text-right">
                     <span style={{ fontWeight: 800, color: '#25402C' }}>
