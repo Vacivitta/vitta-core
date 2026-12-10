@@ -22,11 +22,11 @@ export async function GET(req: NextRequest) {
   if (!user) return NextResponse.json({ error: 'Não autenticado' }, { status: 401 })
 
   const { data: profile } = await buscarPerfil(supabase, user.id, 'unit_id,perfil')
-  if (!profile || (profile as any).perfil === 'atendente') {
+  if (!profile || profile.perfil === 'atendente') {
     return NextResponse.json({ error: 'Sem permissão' }, { status: 403 })
   }
 
-  const unitId = (profile as any).unit_id
+  const unitId = profile.unit_id
   if (!unitId) return NextResponse.json({ fluxos: [] })
 
   const { data: fluxos } = await supabase
@@ -47,11 +47,11 @@ export async function POST(req: NextRequest) {
   if (!user) return NextResponse.json({ error: 'Não autenticado' }, { status: 401 })
 
   const { data: profile } = await buscarPerfil(supabase, user.id, 'unit_id,perfil')
-  if (!profile || (profile as any).perfil === 'atendente') {
+  if (!profile || profile.perfil === 'atendente') {
     return NextResponse.json({ error: 'Sem permissão' }, { status: 403 })
   }
 
-  const unitId = (profile as any).unit_id
+  const unitId = profile.unit_id
   if (!unitId) return NextResponse.json({ error: 'Sem unidade' }, { status: 400 })
 
   let body: {
@@ -111,11 +111,11 @@ export async function PUT(req: NextRequest) {
   if (!user) return NextResponse.json({ error: 'Não autenticado' }, { status: 401 })
 
   const { data: profile } = await buscarPerfil(supabase, user.id, 'unit_id,perfil')
-  if (!profile || (profile as any).perfil === 'atendente') {
+  if (!profile || profile.perfil === 'atendente') {
     return NextResponse.json({ error: 'Sem permissão' }, { status: 403 })
   }
 
-  const unitId = (profile as any).unit_id
+  const unitId = profile.unit_id
   if (!unitId) return NextResponse.json({ error: 'Sem unidade' }, { status: 400 })
 
   let body: {
@@ -178,11 +178,11 @@ export async function DELETE(req: NextRequest) {
   if (!user) return NextResponse.json({ error: 'Não autenticado' }, { status: 401 })
 
   const { data: profile } = await buscarPerfil(supabase, user.id, 'unit_id,perfil')
-  if (!profile || (profile as any).perfil === 'atendente') {
+  if (!profile || profile.perfil === 'atendente') {
     return NextResponse.json({ error: 'Sem permissão' }, { status: 403 })
   }
 
-  const unitId = (profile as any).unit_id
+  const unitId = profile.unit_id
   if (!unitId) return NextResponse.json({ error: 'Sem unidade' }, { status: 400 })
 
   const { searchParams } = new URL(req.url)

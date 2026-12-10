@@ -1,5 +1,6 @@
 CREATE EXTENSION IF NOT EXISTS pg_cron;
 CREATE EXTENSION IF NOT EXISTS pg_net WITH SCHEMA extensions;
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
 -- Storage: na produção o serviço storage-api completa o schema com as próprias
 -- migrações. A imagem traz só a versão inicial de buckets/objects (dono
