@@ -88,6 +88,9 @@ export async function executarAcao(
     case 'executar_fluxo':
       return executarOutroFluxo(supabase, acao, contexto, exec)
 
+    case 'webhook':
+      return chamarWebhook(acao, contexto)
+
     default:
       return { ok: false, erro: `ação desconhecida: ${String((acao as AcaoAutomacao).tipo)}` }
   }
@@ -531,4 +534,61 @@ async function executarOutroFluxo(
 
   if (!resultado.ok) return { ok: false, erro: resultado.motivo }
   return { ok: true }
+}
+
+// ---------------------------------------------------------------------------
+// Webhook (HTTP POST para fora)
+// ---------------------------------------------------------------------------
+
+async function chamarWebhook(
+  acao: AcaoAutomacao,
+  contexto: ContextoExecucao,
+): Promise<AcaoResultado> {
+  const url = String(acao.params.url ?? '').trim()
+  if (!url) return { ok: false, erro: 'url é obrigatória' }
+
+  let alvo: URL
+  try {
+    alvo = new URL(url)
+  } catch {
+    return { ok: false, erro: 'url inválida' }
+  }
+  if (alvo.protocol !== 'https:' && alvo.protocol !== 'http:') {
+    return { ok: false, erro: 'url precisa ser http ou https' }
+  }
+
+  const metodo = String(acao.params.metodo ?? 'POST').toUpperCase()
+  const cabecalhos: Record<string, string> = { 'Content-Type': 'application/json' }
+  if (acao.params.token) cabecalhos['Authorization'] = `Bearer ${String(acao.params.token)}`
+
+  const corpo = {
+    lead_id: contexto.lead_id,
+    unit_id: contexto.unit_id,
+    conversation_id: contexto.conversation_id ?? null,
+    lead: contexto.lead ?? null,
+    dados_extras: contexto.dados_extras ?? {},
+    ...(typeof acao.params.payload === 'object' && acao.params.payload !== null
+      ? (acao.params.payload as Record<string, unknown>)
+      : {}),
+  }
+
+  const controlador = new AbortController()
+  const timeout = setTimeout(() => controlador.abort(), 10_000)
+  try {
+    const resposta = await fetch(alvo.toString(), {
+      method: metodo,
+      headers: cabecalhos,
+      body: metodo === 'GET' ? undefined : JSON.stringify(corpo),
+      signal: controlador.signal,
+    })
+    if (!resposta.ok) {
+      return { ok: false, erro: `webhook respondeu ${resposta.status}` }
+    }
+    return { ok: true }
+  } catch (e) {
+    const mensagem = e instanceof Error ? e.message : 'erro desconhecido'
+    return { ok: false, erro: `webhook falhou: ${mensagem}` }
+  } finally {
+    clearTimeout(timeout)
+  }
 }

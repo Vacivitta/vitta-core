@@ -2,19 +2,6 @@
 
 import { useState, useEffect, useCallback } from 'react'
 
-const COR = {
-  tinta:  '#1a1a2e',
-  fraco:  '#6b7280',
-  medio:  '#374151',
-  borda:  '#e5e7eb',
-  branco: '#ffffff',
-  verde:  '#059669',
-  vermelho: '#dc2626',
-  azul:   '#2563eb',
-  amber:  '#d97706',
-  fundo:  '#f9fafb',
-  card:   '#ffffff',
-}
 
 interface CampanhaDados {
   campanha_id: string
@@ -79,18 +66,18 @@ export default function CampanhasDashboardClient({ campanhas: iniciais, unitId, 
 
   return (
     <div style={{ padding: '28px 32px', maxWidth: 1200, margin: '0 auto' }}>
-      <h1 style={{ fontSize: 22, fontWeight: 800, color: COR.tinta, margin: '0 0 4px' }}>Dashboard de Campanhas</h1>
-      <p style={{ fontSize: 12.5, color: COR.fraco, margin: '0 0 18px' }}>Rastreamento de origem e performance por campanha</p>
+      <h1 style={{ fontSize: 22, fontWeight: 800, color: '#25402C', margin: '0 0 4px' }}>Dashboard de Campanhas</h1>
+      <p style={{ fontSize: 12.5, color: '#9AA79C', margin: '0 0 18px' }}>Rastreamento de origem e performance por campanha</p>
 
       {/* Filtro de período */}
       <div style={{ display: 'flex', gap: 6, marginBottom: 20 }}>
         {PERIODOS.map(p => (
           <button key={p.chave} onClick={() => setPeriodo(p.chave)}
             style={{
-              padding: '6px 14px', borderRadius: 8, border: 'none', cursor: 'pointer',
+              padding: '6px 14px', borderRadius: 999, border: 'none', cursor: 'pointer',
               fontSize: 12, fontWeight: periodo === p.chave ? 700 : 500,
-              background: periodo === p.chave ? COR.tinta : COR.fundo,
-              color: periodo === p.chave ? COR.branco : COR.medio,
+              background: periodo === p.chave ? '#3E9849' : 'transparent',
+              color: periodo === p.chave ? '#FFFFFF' : '#25402C',
             }}>
             {p.label}
           </button>
@@ -99,19 +86,19 @@ export default function CampanhasDashboardClient({ campanhas: iniciais, unitId, 
 
       {/* KPIs */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12, marginBottom: 24 }}>
-        <Kpi label="Leads" valor={totalLeads} cor={COR.tinta} />
-        <Kpi label="Enviados" valor={totalEnviados} cor={COR.azul} />
-        <Kpi label="Aceitos" valor={totalAceitos} cor={COR.verde} />
-        <Kpi label="Recusados" valor={totalRecusados} cor={COR.vermelho} />
-        <Kpi label="Receita" valor={`R$ ${totalReceita.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`} cor={COR.amber} />
+        <Kpi label="Leads" valor={totalLeads} cor={'#25402C'} />
+        <Kpi label="Enviados" valor={totalEnviados} cor={'#3E9849'} />
+        <Kpi label="Aceitos" valor={totalAceitos} cor={'#3E9849'} />
+        <Kpi label="Recusados" valor={totalRecusados} cor={'#C05B3A'} />
+        <Kpi label="Receita" valor={`R$ ${totalReceita.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`} cor={'#C87F1B'} />
       </div>
 
       {/* Tabela */}
-      <div style={{ background: COR.card, border: `1px solid ${COR.borda}`, borderRadius: 12, overflow: 'hidden' }}>
+      <div style={{ background: '#FFFFFF', border: `1px solid ${'#EBE7DA'}`, borderRadius: 16, overflow: 'hidden' }}>
         {carregando ? (
-          <div style={{ padding: 40, textAlign: 'center', color: COR.fraco, fontSize: 13 }}>Carregando...</div>
+          <div style={{ padding: 40, textAlign: 'center', color: '#9AA79C', fontSize: 13 }}>Carregando...</div>
         ) : dados.length === 0 ? (
-          <div style={{ padding: 40, textAlign: 'center', color: COR.fraco, fontSize: 13 }}>
+          <div style={{ padding: 40, textAlign: 'center', color: '#9AA79C', fontSize: 13 }}>
             Nenhum dado para este período. Cadastre campanhas em <strong>Configurações → Campanhas</strong>.
           </div>
         ) : (
@@ -129,16 +116,16 @@ export default function CampanhasDashboardClient({ campanhas: iniciais, unitId, 
             </thead>
             <tbody>
               {dados.map(d => (
-                <tr key={d.campanha_id} style={{ background: d.ativa ? COR.branco : COR.fundo }}>
+                <tr key={d.campanha_id} style={{ background: d.ativa ? '#FFFFFF' : '#F6F4EC' }}>
                   <td style={tdStyle}>
-                    <span style={{ fontWeight: 600, color: COR.tinta }}>{d.nome}</span>
-                    {!d.ativa && <span style={{ fontSize: 10, color: COR.fraco, marginLeft: 6 }}>(inativa)</span>}
+                    <span style={{ fontWeight: 600, color: '#25402C' }}>{d.nome}</span>
+                    {!d.ativa && <span style={{ fontSize: 10, color: '#9AA79C', marginLeft: 6 }}>(inativa)</span>}
                   </td>
                   <td style={tdStyle}>{PLATAFORMA_LABEL[d.plataforma] ?? d.plataforma}</td>
                   <td style={{ ...tdStyle, textAlign: 'right', fontWeight: 600 }}>{d.leads}</td>
                   <td style={{ ...tdStyle, textAlign: 'right' }}>{d.enviados}</td>
-                  <td style={{ ...tdStyle, textAlign: 'right', color: COR.verde, fontWeight: 600 }}>{d.aceitos}</td>
-                  <td style={{ ...tdStyle, textAlign: 'right', color: COR.vermelho }}>{d.recusados}</td>
+                  <td style={{ ...tdStyle, textAlign: 'right', color: '#3E9849', fontWeight: 600 }}>{d.aceitos}</td>
+                  <td style={{ ...tdStyle, textAlign: 'right', color: '#C05B3A' }}>{d.recusados}</td>
                   <td style={{ ...tdStyle, textAlign: 'right', fontWeight: 600 }}>
                     {d.receita > 0
                       ? `R$ ${d.receita.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
@@ -147,13 +134,13 @@ export default function CampanhasDashboardClient({ campanhas: iniciais, unitId, 
                 </tr>
               ))}
               {/* Total */}
-              <tr style={{ background: COR.fundo }}>
-                <td style={{ ...tdStyle, fontWeight: 800, color: COR.tinta }}>Total</td>
+              <tr style={{ background: '#F6F4EC' }}>
+                <td style={{ ...tdStyle, fontWeight: 800, color: '#25402C' }}>Total</td>
                 <td style={tdStyle} />
                 <td style={{ ...tdStyle, textAlign: 'right', fontWeight: 800 }}>{totalLeads}</td>
                 <td style={{ ...tdStyle, textAlign: 'right', fontWeight: 600 }}>{totalEnviados}</td>
-                <td style={{ ...tdStyle, textAlign: 'right', fontWeight: 800, color: COR.verde }}>{totalAceitos}</td>
-                <td style={{ ...tdStyle, textAlign: 'right', fontWeight: 600, color: COR.vermelho }}>{totalRecusados}</td>
+                <td style={{ ...tdStyle, textAlign: 'right', fontWeight: 800, color: '#3E9849' }}>{totalAceitos}</td>
+                <td style={{ ...tdStyle, textAlign: 'right', fontWeight: 600, color: '#C05B3A' }}>{totalRecusados}</td>
                 <td style={{ ...tdStyle, textAlign: 'right', fontWeight: 800 }}>
                   {totalReceita > 0
                     ? `R$ ${totalReceita.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
@@ -170,17 +157,17 @@ export default function CampanhasDashboardClient({ campanhas: iniciais, unitId, 
 
 function Kpi({ label, valor, cor }: { label: string; valor: string | number; cor: string }) {
   return (
-    <div style={{ background: COR.card, border: `1px solid ${COR.borda}`, borderRadius: 12, padding: '14px 16px' }}>
-      <div style={{ fontSize: 10, fontWeight: 700, color: COR.fraco, textTransform: 'uppercase', letterSpacing: 0.5 }}>{label}</div>
+    <div style={{ background: '#FFFFFF', border: `1px solid ${'#EBE7DA'}`, borderRadius: 16, padding: '14px 16px' }}>
+      <div style={{ fontSize: 10, fontWeight: 700, color: '#9AA79C', textTransform: 'uppercase', letterSpacing: 0.5 }}>{label}</div>
       <div style={{ fontSize: 22, fontWeight: 800, color: cor, marginTop: 4 }}>{valor}</div>
     </div>
   )
 }
 
 const thStyle: React.CSSProperties = {
-  textAlign: 'left', padding: '10px 14px', color: COR.fraco, borderBottom: `1px solid ${COR.borda}`, fontWeight: 600,
+  textAlign: 'left', padding: '10px 14px', color: '#9AA79C', borderBottom: `1px solid ${'#EBE7DA'}`, fontWeight: 600,
 }
 
 const tdStyle: React.CSSProperties = {
-  padding: '10px 14px', borderBottom: `1px solid ${COR.borda}`, color: COR.medio,
+  padding: '10px 14px', borderBottom: `1px solid ${'#EBE7DA'}`, color: '#25402C',
 }

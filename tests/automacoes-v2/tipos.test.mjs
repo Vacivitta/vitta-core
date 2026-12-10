@@ -20,6 +20,7 @@ test('tipos: todo gatilho tem rótulo', () => {
     'lead_arquivado', 'lead_desarquivado', 'lead_verificado',
     'compareceu_sim', 'compareceu_nao',
     'tarefa_criada', 'tarefa_concluida', 'tarefa_reaberta',
+    'webhook',
   ]
 
   for (const gatilho of gatilhos) {
@@ -57,6 +58,7 @@ test('tipos: toda ação tem rótulo', () => {
     'mover_etapa', 'marcar_perdido', 'enviar_modelo', 'adicionar_tag', 'remover_tag',
     'atribuir', 'notificar', 'abrir_ganho', 'abrir_perdido', 'reabrir_lead',
     'criar_tarefa', 'remover_tarefa', 'aguardar', 'ramificar', 'executar_fluxo',
+    'webhook',
   ]
 
   for (const acao of acoes) {

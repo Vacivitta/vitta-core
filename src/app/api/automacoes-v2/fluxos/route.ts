@@ -77,6 +77,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'nome e definicao.trigger são obrigatórios' }, { status: 400 })
   }
 
+  const isWebhook = definicao.trigger === 'webhook'
+
   const { data, error } = await supabase
     .from('automacao_fluxos')
     .insert({
@@ -88,6 +90,7 @@ export async function POST(req: NextRequest) {
         config: definicao.config ?? { loop_max: 10, paralelo: false },
       },
       criado_por: user.id,
+      ...(isWebhook ? { webhook_token: (await supabase.rpc('gerar_webhook_token')).data as string } : {}),
     })
     .select('*')
     .single()
@@ -144,6 +147,11 @@ export async function PUT(req: NextRequest) {
       ...definicao,
       config: definicao.config ?? { loop_max: 10, paralelo: false },
     }
+  }
+
+  if (definicao?.trigger === 'webhook' && !updateData.webhook_token) {
+    const { data: token } = await supabase.rpc('gerar_webhook_token')
+    updateData.webhook_token = token as string
   }
 
   const { data, error } = await supabase

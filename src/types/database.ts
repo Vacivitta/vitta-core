@@ -765,6 +765,7 @@ export type TriggerAutomacao =
   | 'tarefa_criada'
   | 'tarefa_concluida'
   | 'tarefa_reaberta'
+  | 'webhook'
 
 export type TipoCondicaoAutomacao =
   | 'etapa_eq'
@@ -800,6 +801,7 @@ export type TipoAcaoAutomacao =
   | 'aguardar'
   | 'ramificar'
   | 'executar_fluxo'
+  | 'webhook'
 
 export interface CondicaoAutomacao {
   tipo: TipoCondicaoAutomacao

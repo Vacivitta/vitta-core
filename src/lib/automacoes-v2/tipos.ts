@@ -59,6 +59,7 @@ export const TRIGGER_LABELS: Record<TriggerAutomacao, string> = {
   tarefa_criada:        'Tarefa criada',
   tarefa_concluida:     'Tarefa concluída',
   tarefa_reaberta:      'Tarefa reaberta',
+  webhook:              'Webhook',
 }
 
 export const CONDICAO_LABELS: Record<TipoCondicaoAutomacao, string> = {
@@ -96,6 +97,7 @@ export const ACAO_LABELS: Record<TipoAcaoAutomacao, string> = {
   aguardar:        'Aguardar',
   ramificar:       'Ramificar',
   executar_fluxo:  'Executar outro fluxo',
+  webhook:         'Chamar webhook',
 }
 
 /**

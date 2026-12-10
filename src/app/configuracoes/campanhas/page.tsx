@@ -32,7 +32,7 @@ export default async function CampanhasPage() {
     <CampanhasClient
       campanhas={(campanhas ?? []).filter(Boolean)}
       unitId={unitId}
-      isGestor={profile.perfil === 'gestor_vacivitta' || profile.perfil === 'gestor_unidade'}
+      isGestor={profile.perfil === 'gestor_vacivitta' || profile.perfil === 'gestor_unidade' || profile.perfil === 'admin'}
     />
   )
 }

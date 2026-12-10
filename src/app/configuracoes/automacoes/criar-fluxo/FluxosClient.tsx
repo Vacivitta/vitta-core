@@ -30,6 +30,7 @@ interface EditorDefinicao {
 
 const TRIGGER_LABELS: Record<string, string> = {
   mensagem_recebida: 'Mensagem recebida',
+  mensagem_enviada: 'Mensagem enviada',
   etapa_movida: 'Etapa movida',
   orcamento_criado: 'Orçamento criado',
   orcamento_enviado: 'Orçamento enviado',
@@ -41,6 +42,9 @@ const TRIGGER_LABELS: Record<string, string> = {
   data_chegou: 'Data chegou',
   data_dia_anterior: 'Dia anterior à data',
   lead_criado: 'Lead criado',
+  lead_ganho: 'Lead ganho',
+  lead_perdido: 'Lead perdido',
+  lead_reaberto: 'Lead reaberto',
   lead_arquivado: 'Lead arquivado',
   lead_desarquivado: 'Lead desarquivado',
   lead_verificado: 'Verificação periódica',
@@ -48,6 +52,7 @@ const TRIGGER_LABELS: Record<string, string> = {
   compareceu_nao: 'Não compareceu',
   tarefa_criada: 'Tarefa criada',
   tarefa_concluida: 'Tarefa concluída',
+  tarefa_reaberta: 'Tarefa reaberta',
 }
 
 const CONDICAO_OPCOES: { valor: string; label: string; precisaValor: boolean; precisaEtapa?: boolean; tipoInput?: 'number' | 'select' | 'text'; marcaFunil?: boolean }[] = [
@@ -83,6 +88,7 @@ const ACAO_OPCOES: { valor: string; label: string; paramsObrigatorios: string[] 
   { valor: 'aguardar', label: 'Aguardar', paramsObrigatorios: ['horas'] },
   { valor: 'ramificar', label: 'Ramificar', paramsObrigatorios: [] },
   { valor: 'executar_fluxo', label: 'Executar outro fluxo', paramsObrigatorios: ['fluxo_id'] },
+  { valor: 'webhook', label: 'Chamar webhook (HTTP)', paramsObrigatorios: ['url'] },
 ]
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -125,6 +131,7 @@ export default function FluxosClient({
   const [nomeFluxo, setNomeFluxo] = useState('')
   const [ativo, setAtivo] = useState(true)
   const [sujo, setSujo] = useState(false)
+  const [webhookToken, setWebhookToken] = useState<string | null>(null)
   const [execDialogOpen, setExecDialogOpen] = useState(false)
   const [execLeadId, setExecLeadId] = useState('')
   const [executando, setExecutando] = useState(false)
@@ -158,6 +165,7 @@ export default function FluxosClient({
     setEditandoId(fluxo.id)
     setNomeFluxo(fluxo.nome)
     setAtivo(fluxo.ativo)
+    setWebhookToken((fluxo as any).webhook_token ?? null)
     setDefinicao({
       trigger: fluxo.definicao.trigger,
       condicoes: (fluxo.definicao.condicoes ?? []).map((c, i) => ({
@@ -328,7 +336,7 @@ export default function FluxosClient({
           <div style={{ display: 'flex', gap: 8 }}>
             {(editandoId && editandoId !== '__new__') && (
               <button onClick={novoFluxo} style={{
-                padding: '8px 16px', fontSize: 12, fontWeight: 700, borderRadius: 9, border: '1px solid #EBE7DA',
+                padding: '8px 16px', fontSize: 12, fontWeight: 700, borderRadius: 12, border: '1px solid #EBE7DA',
                 background: '#fff', color: '#71856F', cursor: 'pointer',
               }}>+ Novo fluxo</button>
             )}
@@ -342,7 +350,7 @@ export default function FluxosClient({
           {/* ── Sidebar: list of flows ───────────────────────────── */}
           <aside style={{ width: 280, flexShrink: 0 }}>
             <div style={{
-              background: '#fff', border: '1px solid #F1EFE5', borderRadius: 14, overflow: 'hidden',
+              background: '#fff', border: '1px solid #F1EFE5', borderRadius: 16, overflow: 'hidden',
             }}>
               <div style={{ padding: '14px 16px', borderBottom: '1px solid #FBFAF4' }}>
                 <p style={{ fontSize: 12, fontWeight: 700, color: '#71856F', margin: 0, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
@@ -378,14 +386,14 @@ export default function FluxosClient({
                       <button
                         onClick={(e) => { e.stopPropagation(); toggleAtivo(f) }}
                         style={{
-                          width: 32, height: 18, borderRadius: 9, border: 'none', cursor: 'pointer',
+                          width: 36, height: 20, borderRadius: 10, border: 'none', cursor: 'pointer',
                           position: 'relative', flexShrink: 0, marginTop: 2,
-                          background: f.ativo ? '#1D9E75' : '#D1D5DB',
+                          background: f.ativo ? '#3E9849' : '#D1D5DB',
                         }}
                       >
                         <div style={{
-                          width: 14, height: 14, borderRadius: '50%', background: '#fff',
-                          position: 'absolute', top: 2, left: f.ativo ? 16 : 2,
+                          width: 16, height: 16, borderRadius: '50%', background: '#fff',
+                          position: 'absolute', top: 2, left: f.ativo ? 18 : 2,
                           transition: 'left 0.2s', boxShadow: '0 1px 3px rgba(0,0,0,0.15)',
                         }} />
                       </button>
@@ -410,6 +418,7 @@ export default function FluxosClient({
               funnels={funnels}
               templates={templates}
               usuarios={usuarios}
+              webhookToken={webhookToken}
               onNomeChange={(v) => { setSujo(true); setNomeFluxo(v) }}
               onAtivoChange={(v) => { setSujo(true); setAtivo(v) }}
               onDefinicaoChange={(d) => { setSujo(true); setDefinicao(d) }}
@@ -427,8 +436,8 @@ export default function FluxosClient({
       </main>
 
       {execDialogOpen && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
-          <div style={{ background: '#fff', borderRadius: 14, padding: 24, width: 420, maxWidth: '90vw', boxShadow: '0 20px 60px rgba(0,0,0,0.15)' }}>
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
+          <div style={{ background: '#fff', borderRadius: 16, padding: 24, width: 420, maxWidth: '90vw', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.1), 0 8px 10px -6px rgba(0,0,0,0.1)' }}>
             <h3 style={{ margin: '0 0 16px', fontSize: 16, fontWeight: 700, color: '#25402C' }}>Executar fluxo manualmente</h3>
             <p style={{ margin: '0 0 12px', fontSize: 12, color: '#9AA79C' }}>Selecione um lead para testar este fluxo.</p>
 
@@ -437,7 +446,7 @@ export default function FluxosClient({
               <select
                 value={execLeadId}
                 onChange={e => setExecLeadId(e.target.value)}
-                style={{ width: '100%', marginTop: 4, padding: '8px 10px', fontSize: 13, borderRadius: 8, border: '1px solid #EBE7DA', background: '#FBFAF4', color: '#25402C' }}
+                style={{ width: '100%', marginTop: 4, padding: '8px 10px', fontSize: 13, borderRadius: 11, border: '1px solid #EBE7DA', background: '#FBFAF4', color: '#25402C' }}
               >
                 <option value="">Selecione um lead...</option>
                 {usuarios.map(u => (
@@ -448,10 +457,10 @@ export default function FluxosClient({
 
             {execResultado && (
               <div style={{
-                marginTop: 12, padding: '8px 12px', borderRadius: 8, fontSize: 12,
-                background: execResultado.startsWith('Erro') ? '#FEF2F2' : '#E8F7EE',
-                color: execResultado.startsWith('Erro') ? '#DC2626' : '#1D9E75',
-                border: `1px solid ${execResultado.startsWith('Erro') ? '#FECACA' : '#A7F3D0'}`,
+                marginTop: 12, padding: '8px 12px', borderRadius: 11, fontSize: 12,
+                background: execResultado.startsWith('Erro') ? '#FDF2EF' : '#EDF7F0',
+                color: execResultado.startsWith('Erro') ? '#C05B3A' : '#3E9849',
+                border: `1px solid ${execResultado.startsWith('Erro') ? '#F5C4B8' : '#B8DFC9'}`,
               }}>
                 {execResultado}
               </div>
@@ -459,13 +468,13 @@ export default function FluxosClient({
 
             <div style={{ display: 'flex', gap: 8, marginTop: 20, justifyContent: 'flex-end' }}>
               <button onClick={() => { setExecDialogOpen(false); setExecResultado(null) }} style={{
-                padding: '8px 16px', fontSize: 13, fontWeight: 600, borderRadius: 9, border: '1px solid #EBE7DA', background: '#fff', color: '#71856F', cursor: 'pointer',
+                padding: '8px 16px', fontSize: 13, fontWeight: 600, borderRadius: 12, border: '1px solid #EBE7DA', background: '#fff', color: '#71856F', cursor: 'pointer',
               }}>
                 Fechar
               </button>
               <button onClick={executarManual} disabled={!execLeadId || executando} style={{
-                padding: '8px 16px', fontSize: 13, fontWeight: 700, borderRadius: 9, border: 'none',
-                background: (!execLeadId || executando) ? '#9AA79C' : '#2563EB', color: '#fff', cursor: (!execLeadId || executando) ? 'wait' : 'pointer',
+                padding: '8px 16px', fontSize: 13, fontWeight: 700, borderRadius: 12, border: 'none',
+                background: (!execLeadId || executando) ? '#9AA79C' : '#3E9849', color: '#fff', cursor: (!execLeadId || executando) ? 'wait' : 'pointer', boxShadow: '0 5px 14px -6px rgba(62,152,73,0.55)',
                 opacity: (!execLeadId || executando) ? 0.7 : 1,
               }}>
                 {executando ? 'Executando...' : 'Executar'}
@@ -489,7 +498,7 @@ function EmptyState({ onNovo, fluxos, onEditar }: {
         width: 56, height: 56, borderRadius: 16, background: '#F0FDF4',
         display: 'flex', alignItems: 'center', justifyContent: 'center',
       }}>
-        <svg width="28" height="28" fill="none" stroke="#1D9E75" viewBox="0 0 24 24">
+        <svg width="28" height="28" fill="none" stroke="#3E9849" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
         </svg>
       </div>
@@ -504,8 +513,8 @@ function EmptyState({ onNovo, fluxos, onEditar }: {
         </p>
       </div>
       <button onClick={onNovo} style={{
-        padding: '10px 24px', fontSize: 13, fontWeight: 700, borderRadius: 9, border: 'none',
-        background: '#1D9E75', color: '#fff', cursor: 'pointer',
+        padding: '10px 24px', fontSize: 13, fontWeight: 700, borderRadius: 12, border: 'none',
+        background: '#3E9849', color: '#fff', cursor: 'pointer', boxShadow: '0 5px 14px -6px rgba(62,152,73,0.55)',
       }}>
         {fluxos.length === 0 ? 'Criar primeiro fluxo' : '+ Novo fluxo'}
       </button>
@@ -517,7 +526,7 @@ function EmptyState({ onNovo, fluxos, onEditar }: {
 
 function FlowEditor({
   definicao, nomeFluxo, ativo, salvando, erro, salvo, sujo,
-  stages, funnels, templates, usuarios,
+  stages, funnels, templates, usuarios, webhookToken,
   onNomeChange, onAtivoChange, onDefinicaoChange,
   onSalvar, onExcluir, onCancelar,
   podeExecutar, onExecutar, onDirty,
@@ -533,6 +542,7 @@ function FlowEditor({
   funnels: { id: string; nome: string }[]
   templates: { id: string; name: string }[]
   usuarios: { id: string; nome: string }[]
+  webhookToken: string | null
   onNomeChange: (v: string) => void
   onAtivoChange: (v: boolean) => void
   onDefinicaoChange: (d: EditorDefinicao) => void
@@ -612,7 +622,7 @@ function FlowEditor({
     <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 16 }}>
       {/* ── Header ──────────────────────────────────────────── */}
       <div style={{
-        background: '#fff', border: '1px solid #F1EFE5', borderRadius: 14, padding: 18,
+        background: '#fff', border: '1px solid #F1EFE5', borderRadius: 16, padding: 18,
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
           <input
@@ -620,24 +630,24 @@ function FlowEditor({
             onChange={e => onNomeChange(e.target.value)}
             placeholder="Nome do fluxo (ex: Follow-up 48h)"
             style={{
-              flex: 1, fontSize: 16, fontWeight: 700, padding: '8px 12px', borderRadius: 8,
+              flex: 1, fontSize: 16, fontWeight: 700, padding: '8px 12px', borderRadius: 11,
               border: '1px solid #EBE7DA', background: '#FBFAF4', outline: 'none', color: '#25402C',
             }}
           />
           {sujo && (
             <span style={{
-              fontSize: 11, fontWeight: 600, color: '#F59E0B', background: '#FEF3C7',
+              fontSize: 11, fontWeight: 600, color: '#C87F1B', background: '#FEF3C7',
               padding: '3px 10px', borderRadius: 6, whiteSpace: 'nowrap',
             }}>
               Não salvo
             </span>
           )}
           <button onClick={() => onAtivoChange(!ativo)} style={{
-            padding: '6px 14px', fontSize: 12, fontWeight: 600, borderRadius: 8,
+            padding: '6px 14px', fontSize: 12, fontWeight: 600, borderRadius: 11,
             border: '1px solid', cursor: 'pointer', transition: 'all 0.15s',
-            background: ativo ? '#E8F7EE' : '#F1EFE5',
-            color: ativo ? '#1D9E75' : '#71856F',
-            borderColor: ativo ? '#1D9E75' : '#EBE7DA',
+            background: ativo ? '#EDF7F0' : '#F1EFE5',
+            color: ativo ? '#3E9849' : '#71856F',
+            borderColor: ativo ? '#3E9849' : '#EBE7DA',
           }}>
             {ativo ? 'Ativo' : 'Inativo'}
           </button>
@@ -649,20 +659,43 @@ function FlowEditor({
             Gatilho
           </label>
           <select value={definicao.trigger} onChange={e => updateTrigger(e.target.value as TriggerAutomacao)} style={{
-            width: '100%', fontSize: 13, padding: '8px 12px', borderRadius: 8,
-            border: `1px solid ${definicao.trigger ? '#1D9E75' : '#EBE7DA'}`, background: '#FBFAF4', outline: 'none', color: '#25402C', cursor: 'pointer',
+            width: '100%', fontSize: 13, padding: '8px 12px', borderRadius: 11,
+            border: `1px solid ${definicao.trigger ? '#3E9849' : '#EBE7DA'}`, background: '#FBFAF4', outline: 'none', color: '#25402C', cursor: 'pointer',
           }}>
             <option value="">Selecione um gatilho...</option>
             {Object.entries(TRIGGER_LABELS).map(([k, v]) => (
               <option key={k} value={k}>{v}</option>
             ))}
           </select>
+
+          {definicao.trigger === 'webhook' && (
+            <div style={{
+              marginTop: 8, padding: '8px 12px', background: '#EDF7F0', border: '1px solid #B8DFC9',
+              borderRadius: 10, fontSize: 11, color: '#25402C',
+            }}>
+              <strong>URL do Webhook:</strong>
+              <code style={{
+                display: 'block', marginTop: 4, padding: '6px 8px', background: '#fff',
+                borderRadius: 6, fontSize: 10, wordBreak: 'break-all', color: '#25402C',
+              }}>
+                {typeof window !== 'undefined' ? window.location.origin : ''}/api/automacoes-v2/webhook
+              </code>
+              {webhookToken && (
+                <p style={{ margin: '4px 0 0', fontSize: 10, color: '#9AA79C' }}>
+                  Token: <code>{webhookToken}</code>
+                </p>
+              )}
+              <p style={{ margin: '4px 0 0', fontSize: 10, color: '#9AA79C' }}>
+                POST com <code>{`{ "webhook_token": "..." }`}</code> no body. O token é gerado ao salvar.
+              </p>
+            </div>
+          )}
         </div>
       </div>
 
       {/* ── Conditions ────────────────────────────────────── */}
       <div style={{
-        background: '#fff', border: '1px solid #F1EFE5', borderRadius: 14, padding: 18,
+        background: '#fff', border: '1px solid #F1EFE5', borderRadius: 16, padding: 18,
       }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
           <div>
@@ -682,7 +715,7 @@ function FlowEditor({
             {definicao.condicoes.map((cond, idx) => (
               <div key={cond.id} style={{
                 background: '#FBFAF4', border: '1px solid #EBE7DA', borderRadius: 10, padding: '10px 12px',
-                borderLeft: `3px solid ${idx === 0 ? '#3E9849' : (cond.logica === 'OR' ? '#F59E0B' : '#3E9849')}`,
+                borderLeft: `3px solid ${idx === 0 ? '#3E9849' : (cond.logica === 'OR' ? '#C87F1B' : '#3E9849')}`,
               }}>
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                   {/* Logic connector (not on first item) */}
@@ -692,7 +725,7 @@ function FlowEditor({
                       onChange={e => updateCondicao(cond.id, { logica: e.target.value as 'AND' | 'OR' })}
                       style={{
                         fontSize: 11, fontWeight: 700, padding: '3px 8px', borderRadius: 6,
-                        border: '1px solid #EBE7DA', background: '#fff', color: cond.logica === 'OR' ? '#F59E0B' : '#3E9849',
+                        border: '1px solid #EBE7DA', background: '#fff', color: cond.logica === 'OR' ? '#C87F1B' : '#3E9849',
                         cursor: 'pointer',
                       }}
                     >
@@ -824,7 +857,7 @@ function FlowEditor({
 
       {/* ── Actions ───────────────────────────────────────── */}
       <div style={{
-        background: '#fff', border: '1px solid #F1EFE5', borderRadius: 14, padding: 18,
+        background: '#fff', border: '1px solid #F1EFE5', borderRadius: 16, padding: 18,
       }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
           <div>
@@ -953,6 +986,21 @@ function FlowEditor({
                     </select>
                   )}
 
+                  {(acao.tipo === 'ramificar' || acao.tipo === 'webhook') && (
+                    <span style={{ fontSize: 11, color: '#9AA79C', padding: '4px 0' }}>
+                      {acao.tipo === 'ramificar' ? 'O fluxo continua em paralelo' : 'Dispara um HTTP POST para a URL'}
+                    </span>
+                  )}
+
+                  {acao.tipo === 'webhook' && (
+                    <input
+                      value={String(acao.params.url ?? '')}
+                      onChange={e => updateAcao(acao.id, { params: { ...acao.params, url: e.target.value } })}
+                      placeholder="https://..."
+                      style={{ fontSize: 12, padding: '4px 8px', borderRadius: 6, border: '1px solid #EBE7DA', background: '#fff', color: '#25402C', width: 240 }}
+                    />
+                  )}
+
                   <button onClick={() => removeAcao(acao.id)} style={{
                     background: 'none', border: 'none', cursor: 'pointer', color: '#D1D5DB', padding: 2, marginLeft: 'auto',
                   }}>
@@ -969,7 +1017,7 @@ function FlowEditor({
 
       {/* ── Config ───────────────────────────────────────── */}
       <div style={{
-        background: '#fff', border: '1px solid #F1EFE5', borderRadius: 14, padding: 18,
+        background: '#fff', border: '1px solid #F1EFE5', borderRadius: 16, padding: 18,
       }}>
         <h3 style={{ fontSize: 14, fontWeight: 700, color: '#25402C', margin: '0 0 12px' }}>Configuração</h3>
         <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap' }}>
@@ -998,12 +1046,12 @@ function FlowEditor({
 
       {/* ── Actions bar ──────────────────────────────────── */}
       {erro && (
-        <div style={{ background: '#FEF2F2', border: '1px solid #FECACA', borderRadius: 10, padding: '10px 14px', fontSize: 13, color: '#DC2626' }}>
+        <div style={{ background: '#FDF2EF', border: '1px solid #F5C4B8', borderRadius: 10, padding: '10px 14px', fontSize: 13, color: '#C05B3A' }}>
           {erro}
         </div>
       )}
       {salvo && (
-        <div style={{ background: '#E8F7EE', border: '1px solid #A7F3D0', borderRadius: 10, padding: '10px 14px', fontSize: 13, color: '#1D9E75' }}>
+        <div style={{ background: '#EDF7F0', border: '1px solid #B8DFC9', borderRadius: 10, padding: '10px 14px', fontSize: 13, color: '#3E9849' }}>
           Salvo com sucesso!
         </div>
       )}
@@ -1011,28 +1059,28 @@ function FlowEditor({
       <div style={{ display: 'flex', gap: 8, paddingTop: 8 }}>
         {podeExecutar && (
           <button onClick={onExecutar} style={{
-            padding: '10px 20px', fontSize: 13, fontWeight: 700, borderRadius: 9, border: 'none',
-            background: '#2563EB', color: '#fff', cursor: 'pointer',
+            padding: '10px 20px', fontSize: 13, fontWeight: 700, borderRadius: 12, border: 'none',
+            background: '#3E9849', color: '#fff', cursor: 'pointer', boxShadow: '0 5px 14px -6px rgba(62,152,73,0.55)',
           }}>
             ▶ Executar
           </button>
         )}
         <button onClick={onSalvar} disabled={salvando} style={{
-          padding: '10px 24px', fontSize: 13, fontWeight: 700, borderRadius: 9, border: 'none',
-          background: salvando ? '#9AA79C' : '#1D9E75', color: '#fff', cursor: salvando ? 'wait' : 'pointer',
+          padding: '10px 24px', fontSize: 13, fontWeight: 700, borderRadius: 12, border: 'none',
+          background: salvando ? '#9AA79C' : '#3E9849', color: '#fff', cursor: salvando ? 'wait' : 'pointer', boxShadow: '0 5px 14px -6px rgba(62,152,73,0.55)',
           opacity: salvando ? 0.7 : 1,
         }}>
           {salvando ? 'Salvando...' : salvo ? 'Salvo!' : 'Salvar fluxo'}
         </button>
         <button onClick={onCancelar} style={{
-          padding: '10px 20px', fontSize: 13, fontWeight: 600, borderRadius: 9,
+          padding: '10px 20px', fontSize: 13, fontWeight: 600, borderRadius: 12,
           border: '1px solid #EBE7DA', background: '#fff', color: '#71856F', cursor: 'pointer',
         }}>
           Cancelar
         </button>
         <button onClick={onExcluir} style={{
-          padding: '10px 20px', fontSize: 13, fontWeight: 600, borderRadius: 9,
-          border: '1px solid #FECACA', background: '#FEF2F2', color: '#DC2626', cursor: 'pointer', marginLeft: 'auto',
+          padding: '10px 20px', fontSize: 13, fontWeight: 600, borderRadius: 12,
+          border: '1px solid #F5C4B8', background: '#FDF2EF', color: '#C05B3A', cursor: 'pointer', marginLeft: 'auto',
         }}>
           Excluir
         </button>
