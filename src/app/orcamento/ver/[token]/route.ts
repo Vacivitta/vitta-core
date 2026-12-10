@@ -2,6 +2,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { despacharEvento } from '@/lib/automacoes-v2'
 import type { QuoteWithItems } from '@/types/database'
+import { PACOTE_DEFAULTS } from '@/types/database'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
@@ -150,6 +151,26 @@ export async function GET(_req: Request, { params }: RouteContext) {
 
   const unitData = buildUnitData(unitRaw)
 
+  // Condições de pagamento: as que o atendente configurou no orçamento;
+  // sem pacote ativo, usa o padrão do sistema.
+  const opcoes: Array<{ label: string; metodos: string[]; desconto: number }> =
+    data.pacote_ativo && Array.isArray(data.pacote_opcoes) && data.pacote_opcoes.length > 0
+      ? data.pacote_opcoes
+      : PACOTE_DEFAULTS
+
+  const condicoes_pagamento = opcoes.map(o => {
+    const parcelas = [...o.metodos.join(' ').matchAll(/(\d+)\s*x/gi)]
+    const parcelasMax = parcelas.length
+      ? Math.max(...parcelas.map(m => parseInt(m[1], 10)))
+      : undefined
+    return {
+      titulo: o.label,
+      detalhe: o.metodos.join(' · '),
+      desconto: (o.desconto ?? 0) / 100,
+      ...(parcelasMax ? { parcelas_max: parcelasMax } : {}),
+    }
+  })
+
   const dados = {
     orcamento: {
       numero: String(quote.numero ?? '0001'),
@@ -165,10 +186,7 @@ export async function GET(_req: Request, { params }: RouteContext) {
         // valor_final já embute o desconto do item; a página recalcula qtd × unitário
         valor_unitario: Math.round((Number(it.valor_final) / it.quantidade) * 100) / 100,
       })),
-      condicoes_pagamento: [
-        { titulo: 'À vista', detalhe: 'PIX · Dinheiro · Débito · Crédito à vista', desconto: 0.10 },
-        { titulo: 'Parcelado', detalhe: 'Cartão de crédito em 6x a 10x', desconto: 0.05, parcelas_max: 10 },
-      ],
+      condicoes_pagamento,
     },
     catalogo,
     unidades: {

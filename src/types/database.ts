@@ -648,15 +648,6 @@ export interface SalesGoal {
 
 // ---- Templates de orçamento ------------------------------------------------
 
-export type AgeGroup = 'crianca' | 'adulto' | 'idoso' | 'todos'
-
-export const AGE_GROUP_LABELS: Record<AgeGroup, string> = {
-  crianca: 'Criança',
-  adulto:  'Adulto',
-  idoso:   'Idoso',
-  todos:   'Todos',
-}
-
 // Imagens de fundo por página do template
 // A página de conteúdo usa sempre gradiente das cores do template — sem imagem
 export interface TemplatePageImages {
@@ -669,8 +660,6 @@ export interface QuoteTemplate {
   id:                  string
   unit_id:             string
   nome:                string
-  // @deprecated age_group removido do fluxo — orçamentos usam foto da unidade
-  age_group?:          AgeGroup | null
   logo_url:            string | null
   cor_primaria:        string
   cor_secundaria:      string
