@@ -93,8 +93,9 @@ CREATE TABLE public.ia_agentes (
   criado_em        timestamptz     NOT NULL DEFAULT now(),
   atualizado_em    timestamptz     NOT NULL DEFAULT now(),
   -- Origem do modelo, quando adotado de outro agente
-  modelo_id        uuid            REFERENCES public.ia_modelos (id) ON DELETE SET NULL,
-  modelo_versao_id uuid            REFERENCES public.ia_modelo_versoes (id) ON DELETE SET NULL,
+  -- FKs adicionadas no fim da migration (ia_modelos é criada depois desta tabela)
+  modelo_id        uuid,
+  modelo_versao_id uuid,
   sobreposicoes    jsonb            NOT NULL DEFAULT '{}',
     -- sobreposições locais permitidas pelo modelo (ex: {"tom":"formal","janela":{"inicio":"09:00"}})
     -- estrutura: {"alteracoes":{...},"quem_subiu":"uuid","quando":"timestamptz"}
@@ -297,20 +298,7 @@ CREATE POLICY ia_modelo_versoes_author ON public.ia_modelo_versoes AS PERMISSIVE
   );
 
 -- Unidades adotantes leem as versões do modelo compartilhado
-CREATE POLICY ia_modelo_versoes_adopted ON public.ia_modelo_versoes AS PERMISSIVE FOR SELECT TO authenticated
-  USING (
-    modelo_id IN (
-      SELECT modelo_id FROM public.ia_modelo_compartilhamentos
-      WHERE (unit_id = (
-        SELECT unit_id FROM profiles WHERE id = (SELECT auth.uid())
-      ))
-         OR (licenciado_id = (
-           SELECT tenant_id FROM units WHERE id = (
-             SELECT unit_id FROM profiles WHERE id = (SELECT auth.uid())
-           )
-         ))
-    )
-  );
+-- (policy criada depois da seção 7: depende de ia_modelo_compartilhamentos)
 
 -- ═══════════════════════════════════════════════════════════════════════════════
 -- 7. ia_modelo_compartilhamentos
@@ -339,6 +327,30 @@ ALTER TABLE public.ia_modelo_compartilhamentos ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.ia_modelo_compartilhamentos FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON public.ia_modelo_compartilhamentos TO authenticated;
 GRANT ALL ON public.ia_modelo_compartilhamentos TO service_role;
+
+-- Unidades adotantes leem as versões do modelo compartilhado
+-- (movida da seção 6: depende desta tabela)
+CREATE POLICY ia_modelo_versoes_adopted ON public.ia_modelo_versoes AS PERMISSIVE FOR SELECT TO authenticated
+  USING (
+    modelo_id IN (
+      SELECT modelo_id FROM public.ia_modelo_compartilhamentos
+      WHERE (unit_id = (
+        SELECT unit_id FROM profiles WHERE id = (SELECT auth.uid())
+      ))
+         OR (licenciado_id = (
+           SELECT tenant_id FROM units WHERE id = (
+             SELECT unit_id FROM profiles WHERE id = (SELECT auth.uid())
+           )
+         ))
+    )
+  );
+
+-- FKs de ia_agentes → modelos, adicionadas depois das tabelas existirem
+ALTER TABLE public.ia_agentes
+  ADD CONSTRAINT ia_agentes_modelo_fk
+    FOREIGN KEY (modelo_id) REFERENCES public.ia_modelos (id) ON DELETE SET NULL,
+  ADD CONSTRAINT ia_agentes_modelo_versao_fk
+    FOREIGN KEY (modelo_versao_id) REFERENCES public.ia_modelo_versoes (id) ON DELETE SET NULL;
 
 -- Autor do modelo gerencia compartilhamentos
 CREATE POLICY ia_modelo_compartilhamentos_author ON public.ia_modelo_compartilhamentos AS PERMISSIVE FOR ALL TO authenticated
