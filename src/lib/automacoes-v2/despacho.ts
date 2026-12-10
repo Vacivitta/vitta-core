@@ -2,8 +2,11 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { isFlagAtiva } from '@/lib/feature-flags'
 import { montarContexto } from './contexto'
 import { executarFluxo } from './engine'
-import { analisarConversa } from '@/lib/agentes/monitor/executar'
 import type { AutomacaoFluxo, TriggerAutomacao } from './tipos'
+
+// analisarConversa vem de @/lib/agentes/monitor/executar: import lazy para
+// evitar dependência circular (despacho → monitor → acoes → mover-etapa → despacho).
+// Lazy import acontece só quando o despacho dispara monitores, não na carga.
 
 // ---------------------------------------------------------------------------
 // Despacho de evento para o motor V2.0.
@@ -44,23 +47,25 @@ export interface ResultadoDespacho {
 export async function despacharEvento(
   supabase: SupabaseClient,
   evento: EventoAutomacao,
+  /** Override para o check de flag (usado em testes). */
+  _verificarFlag: typeof isFlagAtiva = isFlagAtiva,
 ): Promise<ResultadoDespacho> {
-  const motorAtivo = await isFlagAtiva('AUTOMACAO_V2_ATIVA', supabase, evento.unit_id)
+  const motorAtivo = await _verificarFlag('AUTOMACAO_V2_ATIVA', supabase, evento.unit_id)
   if (!motorAtivo) return { motor_ativo: false, fluxos: [], agentes: [] }
 
-  const { data: fluxos, error } = await supabase
+  const { data: fluxosData, error: fluxosQueryError } = await supabase
     .from('automacao_fluxos')
     .select('*')
     .eq('unit_id', evento.unit_id)
     .eq('ativo', true)
     .eq('gatilho', evento.gatilho)
 
-  if (error) {
-    console.error('[automacao-v2] não deu para buscar os fluxos:', error.message)
+  if (fluxosQueryError) {
+    console.error('[automacao-v2] não deu para buscar os fluxos:', fluxosQueryError.message)
     return { motor_ativo: true, fluxos: [], agentes: [] }
   }
 
-  const lista = (fluxos ?? []) as unknown as AutomacaoFluxo[]
+  const lista = (fluxosData ?? []) as unknown as AutomacaoFluxo[]
   if (lista.length === 0) return { motor_ativo: true, fluxos: [], agentes: [] }
 
   const contexto = await montarContexto(supabase, evento.unit_id, evento.lead_id, {
@@ -68,21 +73,21 @@ export async function despacharEvento(
     dados_extras: evento.dados_extras ?? {},
   })
 
-  const resultados = await Promise.allSettled(
+  const execucoes = await Promise.allSettled(
     lista.map((fluxo) => executarFluxo(supabase, fluxo, contexto, evento.gatilho)),
   )
 
-  const fluxosResultados = resultados.map((resultado, indice) => {
+  const fluxosResultados = execucoes.map((execucao, indice) => {
     const fluxo = lista[indice]
-    if (resultado.status === 'rejected') {
+    if (execucao.status === 'rejected') {
       return {
         fluxo_id: fluxo.id,
         fluxo_nome: fluxo.nome,
         resultado: 'falhou' as const,
-        motivo: (resultado.reason as Error)?.message ?? 'erro desconhecido',
+        motivo: (execucao.reason as Error)?.message ?? 'erro desconhecido',
       }
     }
-    const valor = resultado.value
+    const valor = execucao.value
     return {
       fluxo_id: fluxo.id,
       fluxo_nome: fluxo.nome,
@@ -113,19 +118,20 @@ async function executarMonitoresParaEvento(
   const iaAtiva = await isFlagAtiva('IA_ATIVA', supabase, evento.unit_id)
   if (!iaAtiva) return []
 
-  const { data: agentes, error } = await supabase
+  const { data: agentes, error: agentesQueryError } = await supabase
     .from('ia_agentes')
     .select('id, nome')
     .eq('unit_id', evento.unit_id)
     .eq('status', 'aprovado')
     .eq('tipo', 'monitor')
 
-  if (error || !agentes?.length) return []
+  if (agentesQueryError || !agentes?.length) return []
 
   const resultados = await Promise.allSettled(
     agentes.map(async (agente) => {
       try {
-        const analise = await analisarConversa(supabase, agente.id, evento.lead_id, evento.conversation_id ?? undefined)
+        const { analisarConversa: analisar } = await import('@/lib/agentes/monitor/executar')
+        const analise = await analisar(supabase, agente.id, evento.lead_id, evento.conversation_id ?? undefined)
         const sucesso = analise.sucesso && analise.acoes.length > 0
         return {
           agente_id: agente.id,

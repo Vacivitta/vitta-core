@@ -58,6 +58,7 @@ export const TRIGGER_LABELS: Record<TriggerAutomacao, string> = {
   compareceu_nao:       'Não compareceu',
   tarefa_criada:        'Tarefa criada',
   tarefa_concluida:     'Tarefa concluída',
+  tarefa_reaberta:      'Tarefa reaberta',
 }
 
 export const CONDICAO_LABELS: Record<TipoCondicaoAutomacao, string> = {

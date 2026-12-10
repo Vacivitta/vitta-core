@@ -20,8 +20,8 @@ import { montarContexto, ContextoAgente } from '../contexto'
 import { anonimizarTexto, detectarDadosSaude } from '../conhecimento'
 import { ClienteIA, ChamadaLLM, ProvedorIA, ResultadoLLM } from '../cliente'
 import { buscarPerfil } from '@/lib/supabase/perfil'
-import { executarAcao } from '../automacoes-v2/acoes'
-import type { AcaoAutomacao, ContextoExecucao, ContextoAcao } from '../automacoes-v2/tipos'
+import { executarAcao, type ContextoAcao } from '../../automacoes-v2/acoes.ts'
+import type { AcaoAutomacao, ContextoExecucao } from '../../automacoes-v2/tipos.ts'
 
 // ── Tipos ─────────────────────────────────────────────────────────────────────
 

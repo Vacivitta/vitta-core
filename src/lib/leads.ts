@@ -320,10 +320,28 @@ export async function reorderLeads(updates: { id: string; ordem: number }[]): Pr
  */
 export async function arquivar(id: string, texto: string): Promise<void> {
   const supabase = createClient()
+
+  // Busca dados antes para o dispatch v2
+  const { data: leadRow } = await supabase.from('leads').select('unit_id').eq('id', id).maybeSingle()
+
   const { error } = await supabase.from('leads')
     .update({ arquivado_em: new Date().toISOString(), arquivado_motivo: texto })
     .eq('id', id)
   if (error) throw error
+
+  // ── Dispatch v2: lead_arquivado ────────────────────────────────────────────
+  if (leadRow?.unit_id) {
+    try {
+      await despacharEvento(supabase, {
+        gatilho: 'lead_arquivado',
+        lead_id: id,
+        unit_id: leadRow.unit_id,
+        dados_extras: { arquivado_motivo: texto },
+      })
+    } catch (e) {
+      console.error('[arquivar] despacharEvento falhou:', e instanceof Error ? e.message : String(e))
+    }
+  }
 }
 
 /** Grava o valor negociado do negócio (lead_negotiation), sem mexer na proposta nem no modelo. */
@@ -362,8 +380,25 @@ export async function marcarCompareceu(id: string, compareceu: boolean): Promise
 
 export async function desarquivar(id: string): Promise<void> {
   const supabase = createClient()
+
+  // Busca dados antes para o dispatch v2
+  const { data: leadRow } = await supabase.from('leads').select('unit_id').eq('id', id).maybeSingle()
+
   const { error } = await supabase.from('leads').update({ arquivado_em: null }).eq('id', id)
   if (error) throw error
+
+  // ── Dispatch v2: lead_desarquivado ─────────────────────────────────────────
+  if (leadRow?.unit_id) {
+    try {
+      await despacharEvento(supabase, {
+        gatilho: 'lead_desarquivado',
+        lead_id: id,
+        unit_id: leadRow.unit_id,
+      })
+    } catch (e) {
+      console.error('[desarquivar] despacharEvento falhou:', e instanceof Error ? e.message : String(e))
+    }
+  }
 }
 
 /** Leads arquivados (painel Arquivados do funil), mais recentes primeiro. */

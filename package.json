@@ -9,7 +9,7 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit --skipLibCheck",
-    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/*.test.mjs tests/automacoes-v2/*.test.mjs",
+    "test": "npx tsx --test tests/*.test.mjs tests/automacoes-v2/*.test.mjs",
     "test:db": "bash tests/db/run.sh"
   },
   "dependencies": {

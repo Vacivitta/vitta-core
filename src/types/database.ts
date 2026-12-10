@@ -751,6 +751,7 @@ export type TriggerAutomacao =
   | 'compareceu_nao'
   | 'tarefa_criada'
   | 'tarefa_concluida'
+  | 'tarefa_reaberta'
 
 export type TipoCondicaoAutomacao =
   | 'etapa_eq'
@@ -1158,4 +1159,63 @@ export interface UnidadeConfig {
   ia_api_key:    string | null
   criado_em:     string
   atualizado_em: string
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// V2.0-C: Rastreamento de Campanha + Meta Conversions API (161)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+export type CampanhaPlataforma = 'meta' | 'google' | 'direto' | 'outro'
+
+export interface Campanha {
+  id:              string
+  unit_id:         string
+  nome:            string
+  plataforma:      CampanhaPlataforma
+  utm_source:      string | null
+  utm_medium:      string | null
+  utm_campaign:    string | null
+  utm_content:     string | null
+  utm_term:        string | null
+  pixel_id:        string | null
+  access_token_meta: string | null  // TEXT puro — criptografia é responsabilidade do operador
+  gasto_diario:    number | null
+  ativa:           boolean
+  criado_em:       string
+  atualizado_em:   string
+}
+
+export type LeadCampanhaOrigem = 'utm' | 'pixel' | 'qr_code' | 'direto'
+
+export interface LeadCampanha {
+  id:                  string
+  lead_id:             string
+  campanha_id:         string | null
+  origem:              LeadCampanhaOrigem
+  fbclid:              string | null
+  click_id:            string | null
+  data_primeiro_contato: string | null
+  dados_extras:        Record<string, unknown> | null
+}
+
+export type MetaEventoTipo = 'lead' | 'orcamento_enviado' | 'orcamento_aceito' | 'orcamento_recusado'
+
+export interface MetaEventoFila {
+  id:               string
+  unit_id:          string
+  evento_tipo:      MetaEventoTipo
+  payload:          Record<string, unknown>
+  tentativas:       number
+  max_tentativas:   number
+  proxima_tentativa: string
+  erro:             string | null
+  criado_em:        string
+}
+
+// Meta Conversions API event mapping
+export const META_EVENT_NAME: Record<MetaEventoTipo, string> = {
+  lead:              'Lead',
+  orcamento_enviado: 'ViewContent',
+  orcamento_aceito:  'Purchase',
+  orcamento_recusado:'AddToCart',
 }

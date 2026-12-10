@@ -91,11 +91,13 @@ CREATE TABLE IF NOT EXISTS public.automacao_fluxos (
     AND (NOT definicao ? 'condicoes' OR jsonb_typeof(definicao -> 'condicoes') = 'array')
   ),
   CONSTRAINT automacao_fluxos_gatilho_valido CHECK (gatilho IN (
-    'mensagem_recebida', 'etapa_movida', 'orcamento_criado', 'orcamento_enviado',
-    'orcamento_visualizado', 'orcamento_aceito', 'orcamento_recusado',
-    'orcamento_expirado', 'orcamento_em_analise', 'data_chegou',
-    'data_dia_anterior', 'lead_criado', 'lead_arquivado', 'lead_desarquivado',
-    'lead_verificado', 'compareceu_sim', 'compareceu_nao',
+    'mensagem_recebida', 'mensagem_enviada', 'etapa_movida',
+    'orcamento_criado', 'orcamento_enviado', 'orcamento_visualizado',
+    'orcamento_aceito', 'orcamento_recusado', 'orcamento_expirado',
+    'orcamento_em_analise', 'data_chegou', 'data_dia_anterior',
+    'lead_criado', 'lead_ganho', 'lead_perdido', 'lead_reaberto',
+    'lead_arquivado', 'lead_desarquivado', 'lead_verificado',
+    'compareceu_sim', 'compareceu_nao',
     'tarefa_criada', 'tarefa_concluida'
   ))
 );

@@ -2,6 +2,7 @@
 
 import { useState, useMemo, useEffect, useRef, useCallback } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { despacharEvento } from '@/lib/automacoes-v2'
 import { format, isPast, differenceInMinutes, parseISO } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 import { paraHorarioBR } from '@/lib/datas-br'
@@ -159,6 +160,21 @@ export default function TarefasPanel({ open, onClose, profiles, currentUser }: P
     setSaving(false)
     setConcludingId(null)
     setObsText('')
+
+    // ── Dispatch v2: tarefa_concluida / tarefa_reaberta ───────────────────────
+    const task = tasks.find(t => t.id === id)
+    if (task?.lead_id && task?.unit_id) {
+      try {
+        await despacharEvento(supabase, {
+          gatilho: concluida ? 'tarefa_concluida' : 'tarefa_reaberta',
+          lead_id: task.lead_id,
+          unit_id: task.unit_id,
+          dados_extras: { task_id: id, titulo: task.titulo },
+        })
+      } catch (e) {
+        console.error('[TarefasPanel] despacharEvento falhou:', e instanceof Error ? e.message : String(e))
+      }
+    }
   }
 
   const concludingTask = tasks.find(t => t.id === concludingId)

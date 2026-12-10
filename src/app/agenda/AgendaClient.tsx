@@ -11,6 +11,7 @@ import { ptBR } from 'date-fns/locale'
 import type { LeadTask, Profile } from '@/types/database'
 import { displayName } from '@/types/database'
 import { createClient } from '@/lib/supabase/client'
+import { despacharEvento } from '@/lib/automacoes-v2'
 import DateTimePicker from '@/components/ui/DateTimePicker'
 import { useProfile } from '@/hooks/useProfile'
 import Drawer from '@/components/ui/Drawer'
@@ -656,8 +657,24 @@ function TaskDetailModal({
   const overdue = !task.concluida && task.data_limite && isBefore(parseISO(task.data_limite), new Date())
 
   async function handleToggle() {
-    await supabase.from('lead_tasks').update({ concluida: !task.concluida }).eq('id', task.id)
+    const novaConcluida = !task.concluida
+    await supabase.from('lead_tasks').update({ concluida: novaConcluida }).eq('id', task.id)
     onUpdated()
+
+    // ── Dispatch v2: tarefa_concluida / tarefa_reaberta ───────────────────────
+    const unitId = (task as { unit_id?: string | null }).unit_id
+    if (task.lead_id && unitId) {
+      try {
+        await despacharEvento(supabase, {
+          gatilho: novaConcluida ? 'tarefa_concluida' : 'tarefa_reaberta',
+          lead_id: task.lead_id,
+          unit_id: unitId,
+          dados_extras: { task_id: task.id, titulo: task.titulo },
+        })
+      } catch (e) {
+        console.error('[AgendaClient] despacharEvento falhou:', e instanceof Error ? e.message : String(e))
+      }
+    }
   }
 
   async function handleSave() {
@@ -974,14 +991,29 @@ function NewTaskModal({
   async function handleCreate() {
     if (!form.titulo.trim()) return
     setSaving(true)
-    await supabase.from('lead_tasks').insert({
+    const { data: created, error } = await supabase.from('lead_tasks').insert({
       lead_id:        selectedLead?.id ?? null,
       titulo:         form.titulo,
       data_limite:    form.data_limite ? inputBRParaISO(form.data_limite) : null,
       responsavel_id: form.responsavel_id || null,
       descricao:      form.descricao || null,
       concluida:      false,
-    })
+    }).select('id, lead_id').single()
+
+    // ── Dispatch v2: tarefa_criada ─────────────────────────────────────────────
+    if (!error && created?.lead_id && currentUser.unit_id) {
+      try {
+        await despacharEvento(supabase, {
+          gatilho: 'tarefa_criada',
+          lead_id: created.lead_id,
+          unit_id: currentUser.unit_id,
+          dados_extras: { task_id: created.id, titulo: form.titulo },
+        })
+      } catch (e) {
+        console.error('[AgendaClient] despacharEvento falhou:', e instanceof Error ? e.message : String(e))
+      }
+    }
+
     setSaving(false)
     onCreated()
   }

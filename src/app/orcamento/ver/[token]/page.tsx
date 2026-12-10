@@ -1,5 +1,6 @@
 ﻿import { createAdminClient } from '@/lib/supabase/admin'
 import { notFound } from 'next/navigation'
+import { despacharEvento } from '@/lib/automacoes-v2'
 import PublicQuoteClient from './PublicQuoteClient'
 import type { QuoteWithItems } from '@/types/database'
 
@@ -35,6 +36,20 @@ export default async function PublicQuotePage({ params }: Props) {
         status: data.status === 'enviado' ? 'visualizado' : data.status,
       })
       .eq('token_publico', token)
+
+    // ── Dispatch v2: orcamento_visualizado ────────────────────────────────────
+    if (data.status === 'enviado' && data.lead_id) {
+      try {
+        await despacharEvento(supabase, {
+          gatilho: 'orcamento_visualizado',
+          lead_id: data.lead_id,
+          unit_id: data.unit_id,
+          dados_extras: { quote_id: data.id, quote_numero: data.numero ?? null },
+        })
+      } catch (e) {
+        console.error('[orcamento/page] despacharEvento falhou:', e instanceof Error ? e.message : String(e))
+      }
+    }
   }
 
   const quote: QuoteWithItems = {
