@@ -101,8 +101,8 @@ export class ClienteIA {
    * Chamada ao LLM com o provedor configurado.
    * Decida o provedor baseado em `provedor.nome` e chame a API correspondente.
    */
-  async chamar(chamada: ChamadaLLM): Promise<ResultadoLLM> {
-    const chave = await this.buscarChave('') // TODO: passar unit_id
+  async chamar(chamada: ChamadaLLM, unitId: string): Promise<ResultadoLLM> {
+    const chave = await this.buscarChave(unitId)
     if (!chave) {
       throw new Error('Chave de IA não configurada para esta unidade')
     }

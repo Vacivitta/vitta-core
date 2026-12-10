@@ -4,7 +4,6 @@
  * Usa a função SQL `atribuir_campanha_lead` que garante unicidade por
  * (lead_id, origem) e só atualiza leads.campanha_id se estiver null.
  */
-import { createClient } from '@/lib/supabase/client'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 export async function atribuirCampanha(

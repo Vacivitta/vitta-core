@@ -4,7 +4,6 @@
  * Se nenhuma campanha bater os UTM params, busca (ou cria) a campanha
  * "Sem origem" da unidade como fallback.
  */
-import { createClient } from '@/lib/supabase/client'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 export interface UTMResult {

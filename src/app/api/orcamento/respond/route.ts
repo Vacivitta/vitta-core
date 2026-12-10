@@ -5,6 +5,7 @@ import type { AutomationTrigger, QuoteStatus, TriggerAutomacao } from '@/types/d
 import { enviarModeloParaConversa } from '@/lib/automacoes/enviar-modelo'
 import { registrarExecucao, type ResultadoAutomacao } from '@/lib/automacoes/execucao'
 import { despacharEvento } from '@/lib/automacoes-v2'
+import { enviarEventoMeta } from '@/lib/meta/conversoes'
 
 // POST /api/orcamento/respond
 // Body: { token: string, status: AutomationTrigger, motivo?: string }
@@ -113,6 +114,31 @@ export async function POST(req: NextRequest) {
     // Copiar o link de novo repete 'enviado': o modelo só vai na primeira vez.
     if (status === 'criado' || quote.status !== status) {
       await enviarModeloDaRegra(supabase, quote.unit_id, leadId, status)
+    }
+
+    // ── 3c. Meta Conversions API: enfileira evento do orçamento ─────────────
+    const eventoMeta = status === 'enviado' ? 'orcamento_enviado'
+      : status === 'aceito' ? 'orcamento_aceito'
+      : status === 'recusado' ? 'orcamento_recusado'
+      : null
+    if (eventoMeta) {
+      try {
+        // O status público (aceito/recusado) roda sem sessão: RLS não enxerga leads
+        const admin = createAdminClient()
+        const { data: leadCampanha } = await admin
+          .from('leads').select('campanha_id').eq('id', leadId).single()
+        if (leadCampanha?.campanha_id) {
+          await enviarEventoMeta({
+            unidadeId: quote.unit_id,
+            evento:    eventoMeta,
+            leadId,
+            campanhaId: leadCampanha.campanha_id,
+            valor:     quote.total_calculado ?? undefined,
+          })
+        }
+      } catch (e) {
+        console.error('[orcamento/respond] Meta evento:', e instanceof Error ? e.message : String(e))
+      }
     }
   }
 

@@ -212,7 +212,7 @@ export async function analisarConversa(
 
   let resultadoLLM: ResultadoLLM
   try {
-    resultadoLLM = await cliente.chamar(chamada)
+    resultadoLLM = await cliente.chamar(chamada, ctx.agente.unit_id)
   } catch (err) {
     return {
       sucesso: false,

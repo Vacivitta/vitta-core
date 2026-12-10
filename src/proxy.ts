@@ -13,6 +13,7 @@ const PUBLIC_PATHS = [
   '/api/cron',                   // cron (pg_cron) — cada rota valida o CRON_SECRET
   '/api/automacoes-v2',          // disparo manual de fluxo — a rota valida o CRON_SECRET
   '/api/whatsapp',
+  '/api/webhooks/entrada',       // entrada de leads de campanha — a rota valida WEBHOOK_ENTRADA_SECRET
 ]
 
 export async function proxy(request: NextRequest) {

@@ -47,6 +47,7 @@ export async function enviarEventoMeta(evento: EventoMeta): Promise<void> {
   const { error } = await supabase.from('meta_eventos_fila').insert({
     unit_id:     evento.unidadeId,
     evento_tipo: evento.evento,
+    campanha_id: evento.campanhaId ?? null,
     payload:     montarPayload(evento),
     tentativas:  0,
     max_tentativas: 5,
@@ -70,11 +71,10 @@ export async function processarFilaMeta(): Promise<ProcessamentoResultado> {
     // não bloqueia o processamento
   }
 
-  const { data: eventos, error } = await supabase
+  const { data: eventosBrutos, error } = await supabase
     .from('meta_eventos_fila')
     .select('*')
     .lte('proxima_tentativa', new Date().toISOString())
-    .lt('tentativas', 'max_tentativas')
     .order('proxima_tentativa')
     .limit(LOTE)
 
@@ -83,7 +83,10 @@ export async function processarFilaMeta(): Promise<ProcessamentoResultado> {
     return { processados: 0, falhas: 0 }
   }
 
-  if (!eventos || eventos.length === 0) {
+  // Comparação entre colunas não existe no filtro do Postgrest
+  const eventos = (eventosBrutos ?? []).filter(e => e.tentativas < e.max_tentativas)
+
+  if (eventos.length === 0) {
     return { processados: 0, falhas: 0 }
   }
 
