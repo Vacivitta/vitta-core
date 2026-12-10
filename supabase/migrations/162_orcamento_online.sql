@@ -19,6 +19,10 @@ CREATE INDEX IF NOT EXISTS idx_products_slug ON products(slug);
 
 -- ── 2. Dados estendidos de unidades ───────────────────────────────────────
 
+ALTER TABLE units ADD COLUMN IF NOT EXISTS slug               TEXT;
+ALTER TABLE units ADD COLUMN IF NOT EXISTS endereco           TEXT;
+ALTER TABLE units ADD COLUMN IF NOT EXISTS whatsapp           TEXT;
+ALTER TABLE units ADD COLUMN IF NOT EXISTS mapa_link          TEXT;
 ALTER TABLE units ADD COLUMN IF NOT EXISTS complemento        TEXT;
 ALTER TABLE units ADD COLUMN IF NOT EXISTS bairro             TEXT;
 ALTER TABLE units ADD COLUMN IF NOT EXISTS cep                TEXT;
@@ -30,6 +34,8 @@ ALTER TABLE units ADD COLUMN IF NOT EXISTS usa_central_whatsapp BOOLEAN DEFAULT 
 -- Telefones com formato de link (tel: / wa.me)
 ALTER TABLE units ADD COLUMN IF NOT EXISTS telefone_link      TEXT;
 ALTER TABLE units ADD COLUMN IF NOT EXISTS whatsapp_numero    TEXT;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_units_slug ON units(slug) WHERE slug IS NOT NULL;
 
 -- ── 3. Remover age_group de quote_templates (opcional, prepara remoção) ─
 

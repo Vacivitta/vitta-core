@@ -12,46 +12,43 @@
 import { readFileSync, existsSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { createAdminClient } from '@/lib/supabase/admin'
+import { createClient } from '@supabase/supabase-js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const DRY_RUN = process.argv.includes('--dry-run')
 
 async function main() {
-  const base = join(__dirname, '..', '..', 'public', 'orcamento-online')
+  const base = join(__dirname, '..')
 
-  // ── Ler JSONs do design ────────────────────────────────────────────────────
-  const catalogoPath = join(base, 'assets', '..', '..', '..', '..', '..', '.t3', 'userdata', 'attachments', 'orcamento-online-extract', 'orcamento-online', 'data', 'catalogo-vacinas.json')
-  const unidadesPath = join(base, 'assets', '..', '..', '..', '..', '..', '.t3', 'userdata', 'attachments', 'orcamento-online-extract', 'orcamento-online', 'data', 'unidades.json')
+  const catalogoSrc = join(base, 'public', 'orcamento-online', 'data', 'catalogo-vacinas.json')
+  const unidadesSrc = join(base, 'public', 'orcamento-online', 'data', 'unidades.json')
 
-  // Try public directory first (if manually placed there)
-  const catalogoSrc = existsSync(join(base, 'data', 'catalogo-vacinas.json'))
-    ? join(base, 'data', 'catalogo-vacinas.json')
-    : existsSync(catalogoPath)
-      ? catalogoPath
-      : null
-  const unidadesSrc = existsSync(join(base, 'data', 'unidades.json'))
-    ? join(base, 'data', 'unidades.json')
-    : existsSync(unidadesPath)
-      ? unidadesPath
-      : null
-
-  if (!catalogoSrc) {
-    console.error('❌ Não encontrei catalogo-vacinas.json. Coloque em public/orcamento-online/data/')
+  if (!existsSync(catalogoSrc)) {
+    console.error('❌ Não encontrei public/orcamento-online/data/catalogo-vacinas.json')
     process.exit(1)
   }
-  if (!unidadesSrc) {
-    console.error('❌ Não encontrei unidades.json. Coloque em public/orcamento-online/data/')
+  if (!existsSync(unidadesSrc)) {
+    console.error('❌ Não encontrei public/orcamento-online/data/unidades.json')
     process.exit(1)
   }
 
   const catalogo = JSON.parse(readFileSync(catalogoSrc, 'utf-8'))
   const unidadesData = JSON.parse(readFileSync(unidadesSrc, 'utf-8'))
 
-  const supabase = createAdminClient()
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY
+  if (!url || !key) {
+    console.error('❌ Configure NEXT_PUBLIC_SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY')
+    process.exit(1)
+  }
+  const supabase = createClient(url, key)
 
   // ── Upsert produtos ────────────────────────────────────────────────────────
-  console.log(`\n📦 Upserting ${catalogo.length} products...`)
+  // products é por unidade: atualizamos todas as linhas com o nome do catálogo
+  console.log(`\n📦 Upserting ${catalogo.length} products (por nome, todas as unidades)...`)
+
+  let encontrados = 0
+  const naoEncontrados: string[] = []
 
   for (const p of catalogo) {
     const payload: Record<string, unknown> = {
@@ -66,42 +63,49 @@ async function main() {
       imagem_fit:     p.imagem_fit ?? 'contain',
     }
 
-    // Buscar product por nome (snapshot usado nos orçamentos)
     const { data: existing } = await supabase
       .from('products')
       .select('id')
       .eq('nome', p.produto_vittadesk)
-      .maybeSingle()
+      .limit(1)
 
-    if (existing) {
+    if (existing && existing.length > 0) {
+      encontrados++
       if (DRY_RUN) {
-        console.log(`  [dry-run] UPDATE products SET ... WHERE id = ${existing.id} (${p.produto_vittadesk})`)
+        console.log(`  [dry-run] UPDATE products SET ... WHERE nome = '${p.produto_vittadesk}'`)
       } else {
         const { error } = await supabase
           .from('products')
           .update(payload)
-          .eq('id', existing.id)
+          .eq('nome', p.produto_vittadesk)
         if (error) console.error(`  ⚠️ ${p.produto_vittadesk}: ${error.message}`)
         else console.log(`  ✅ ${p.produto_vittadesk}`)
       }
     } else {
-      if (DRY_RUN) {
-        console.log(`  [dry-run] INSERT INTO products (nome, ...) VALUES (${p.produto_vittadesk}, ...)`)
-      } else {
-        const { error } = await supabase
-          .from('products')
-          .insert({ nome: p.produto_vittadesk, ...payload })
-        if (error) console.error(`  ⚠️ ${p.produto_vittadesk}: ${error.message}`)
-        else console.log(`  ✅ ${p.produto_vittadesk} (criado)`)
-      }
+      naoEncontrados.push(p.produto_vittadesk)
     }
   }
 
+  if (naoEncontrados.length) {
+    console.log(`\n  ℹ️ ${naoEncontrados.length} produto(s) do catálogo não existem em nenhuma unidade (cadastre-os pelo app antes de rodar de novo):`)
+    for (const n of naoEncontrados) console.log(`     - ${n}`)
+  }
+  console.log(`  Total encontrados: ${encontrados}/${catalogo.length}`)
+
   // ── Upsert unidades ────────────────────────────────────────────────────────
+  // Casa por slug (se já preenchido) ou por nome; não cria unidades novas
+  // (units exige tenant_id e isso é cadastro do app, não do seed).
   console.log(`\n🏢 Upserting ${unidadesData.unidades.length} units...`)
+
+  let unitsAtualizadas = 0
+  const unitsNaoEncontradas: string[] = []
 
   for (const u of unidadesData.unidades) {
     const payload: Record<string, unknown> = {
+      slug:               u.slug,
+      endereco:           u.endereco ?? null,
+      whatsapp:           u.whatsapp ?? null,
+      mapa_link:          u.mapa_link ?? null,
       complemento:        u.complemento ?? null,
       bairro:             u.bairro ?? null,
       cep:                u.cep ?? null,
@@ -113,67 +117,34 @@ async function main() {
       whatsapp_numero:    u.whatsapp_numero ?? null,
     }
 
-    const { data: existing } = await supabase
-      .from('units')
-      .select('id')
-      .eq('slug', u.slug)
-      .maybeSingle()
+    let existingId: string | null = null
+    const { data: bySlug } = await supabase.from('units').select('id').eq('slug', u.slug).limit(1)
+    if (bySlug && bySlug.length) existingId = bySlug[0].id
+    if (!existingId) {
+      const { data: byName } = await supabase.from('units').select('id').eq('nome', u.nome).limit(1)
+      if (byName && byName.length) existingId = byName[0].id
+    }
 
-    if (existing) {
-      if (DRY_RUN) {
-        console.log(`  [dry-run] UPDATE units SET ... WHERE slug = ${u.slug}`)
-      } else {
-        const { error } = await supabase
-          .from('units')
-          .update(payload)
-          .eq('slug', u.slug)
-        if (error) console.error(`  ⚠️ ${u.slug}: ${error.message}`)
-        else console.log(`  ✅ ${u.slug}`)
-      }
+    if (!existingId) {
+      unitsNaoEncontradas.push(u.nome)
+      continue
+    }
+
+    unitsAtualizadas++
+    if (DRY_RUN) {
+      console.log(`  [dry-run] UPDATE units SET ... WHERE id = ${existingId} (${u.nome})`)
     } else {
-      if (DRY_RUN) {
-        console.log(`  [dry-run] INSERT INTO units (slug, ...) VALUES (${u.slug}, ...)`)
-      } else {
-        const { error } = await supabase
-          .from('units')
-          .insert({ slug: u.slug, ...payload })
-        if (error) console.error(`  ⚠️ ${u.slug}: ${error.message}`)
-        else console.log(`  ✅ ${u.slug} (criado)`)
-      }
+      const { error } = await supabase.from('units').update(payload).eq('id', existingId)
+      if (error) console.error(`  ⚠️ ${u.nome}: ${error.message}`)
+      else console.log(`  ✅ ${u.nome}`)
     }
   }
 
-  // ── Upsert central ─────────────────────────────────────────────────────────
-  const { data: existingCentral } = await supabase
-    .from('units')
-    .select('id')
-    .eq('slug', 'central')
-    .maybeSingle()
-
-  if (unidadesData.central) {
-    const centralPayload: Record<string, unknown> = {
-      telefone:       unidadesData.central.telefone,
-      telefone_link:  unidadesData.central.telefone_link,
-      whatsapp_numero: unidadesData.central.whatsapp_numero,
-    }
-    if (existingCentral) {
-      if (!DRY_RUN) {
-        const { error } = await supabase.from('units').update(centralPayload).eq('slug', 'central')
-        if (error) console.error(`  ⚠️ central: ${error.message}`)
-        else console.log('  ✅ central')
-      } else {
-        console.log('  [dry-run] UPDATE central')
-      }
-    } else {
-      if (!DRY_RUN) {
-        const { error } = await supabase.from('units').insert({ slug: 'central', nome: 'Central Vacivitta', ...centralPayload })
-        if (error) console.error(`  ⚠️ central: ${error.message}`)
-        else console.log('  ✅ central (criado)')
-      } else {
-        console.log('  [dry-run] INSERT central')
-      }
-    }
+  if (unitsNaoEncontradas.length) {
+    console.log(`\n  ℹ️ ${unitsNaoEncontradas.length} unidade(s) do design não existem no banco (cadastre pelo app antes de rodar de novo):`)
+    for (const n of unitsNaoEncontradas) console.log(`     - ${n}`)
   }
+  console.log(`  Total atualizadas: ${unitsAtualizadas}/${unidadesData.unidades.length}`)
 
   console.log(DRY_RUN ? '\n🔎 Dry-run finalizado. Remova --dry-run para aplicar.' : '\n✅ Seed finalizado.')
 }

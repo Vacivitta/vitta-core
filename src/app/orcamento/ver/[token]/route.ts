@@ -1,33 +1,33 @@
 ﻿import { createAdminClient } from '@/lib/supabase/admin'
-import { notFound } from 'next/navigation'
+import { createClient } from '@/lib/supabase/server'
 import { despacharEvento } from '@/lib/automacoes-v2'
 import type { QuoteWithItems } from '@/types/database'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
-export const metadata = { title: 'Orçamento — VittaDesk' }
+export const dynamic = 'force-dynamic'
 
-interface Props {
+interface RouteContext {
   params: Promise<{ token: string }>
 }
 
 async function getUnit(supabase: ReturnType<typeof createAdminClient>, unitId: string) {
   const { data } = await supabase
     .from('units')
-    .select('slug,nome,cidade,uf,endereco,complemento,bairro,cep,telefone,telefone_link,whatsapp,whatsapp_numero,usa_central_whatsapp,email,mapa_link,foto,cnpj')
+    .select('slug,nome,cidade,estado,endereco,complemento,bairro,cep,telefone,telefone_link,whatsapp,whatsapp_numero,usa_central_whatsapp,email,mapa_link,foto,cnpj')
     .eq('id', unitId)
     .single()
 
   return data
 }
 
-function buildUnitData(unit: Record<string, unknown> | null, central: Record<string, string>) {
+function buildUnitData(unit: Record<string, unknown> | null) {
   if (!unit) return null
   return {
     slug: String(unit.slug ?? ''),
     nome: String(unit.nome ?? ''),
     cidade: String(unit.cidade ?? ''),
-    uf: String(unit.uf ?? ''),
+    uf: String(unit.estado ?? ''),
     endereco: String(unit.endereco ?? ''),
     complemento: unit.complemento ?? null,
     bairro: unit.bairro ?? null,
@@ -44,7 +44,7 @@ function buildUnitData(unit: Record<string, unknown> | null, central: Record<str
   }
 }
 
-export default async function PublicQuotePage({ params }: Props) {
+export async function GET(_req: Request, { params }: RouteContext) {
   const { token } = await params
   const supabase = createAdminClient()
 
@@ -54,15 +54,19 @@ export default async function PublicQuotePage({ params }: Props) {
       *,
       quote_items (*),
       template:quote_templates (*),
-      lead:leads (nome, sobrenome, telefone)
+      lead:leads (nome, sobrenome, telefone),
+      responsavel:profiles!responsavel_id (full_name)
     `)
     .eq('token_publico', token)
     .single()
 
-  if (!data) notFound()
+  if (!data) return new Response('Orçamento não encontrado', { status: 404 })
 
   // ── Privacidade: só marca como visualizado se NÃO está logado no VittaDesk ──
-  const isLoggedIn = (await supabase.auth.getSession()).data.session !== null
+  // O admin client não carrega cookies; a sessão só existe no server client.
+  const sessionClient = await createClient()
+  const { data: { user } } = await sessionClient.auth.getUser()
+  const isLoggedIn = user !== null
   if (!isLoggedIn && !data.visualizado_em && ['rascunho', 'enviado'].includes(data.status)) {
     await supabase
       .from('quotes')
@@ -96,15 +100,20 @@ export default async function PublicQuotePage({ params }: Props) {
   // ── Montar dados para a página ──────────────────────────────────────────────
   const unitRaw = await getUnit(supabase, data.unit_id)
 
-  // Buscar produtos do catálogo que correspondem aos itens do orçamento
+  // Buscar produtos do catálogo que correspondem aos itens do orçamento.
+  // Prefere a unidade do orçamento; se ela não tiver nada semeado, usa outra.
   const productNames = quote.items.map(i => i.nome_snapshot).filter(Boolean)
-  const { data: products } = await supabase
+  const productCols = 'nome,slug,categoria,cor,descricao,protege_contra,aplicacao,tipo,imagem,imagem_fit'
+  const { data: unitProducts } = await supabase
     .from('products')
-    .select('nome,slug,categoria,cor,descricao,protege_contra,aplicacao,tipo,imagem,imagem_fit')
+    .select(productCols)
+    .eq('unit_id', data.unit_id)
     .in('nome', productNames)
+  const products = unitProducts && unitProducts.length > 0
+    ? unitProducts
+    : (await supabase.from('products').select(productCols).in('nome', productNames)).data ?? []
 
-  // Montar catálogo: mapear nome_snapshot → campos de exibição
-  const productMap = new Map((products ?? []).map(p => [p.nome, p]))
+  const productMap = new Map(products.map(p => [p.nome, p]))
   const catalogo = quote.items
     .map(item => {
       const p = productMap.get(item.nome_snapshot)
@@ -112,7 +121,7 @@ export default async function PublicQuotePage({ params }: Props) {
       return {
         produto_vittadesk: String(p.nome),
         slug: String(p.slug ?? ''),
-        nome: String(p.slug ?? p.nome),
+        nome: String(p.nome),
         marca: '',
         categoria: String(p.categoria ?? 'Vacina'),
         cor: String(p.cor ?? '#1673e6'),
@@ -139,7 +148,7 @@ export default async function PublicQuotePage({ params }: Props) {
     whatsapp_numero: String(centralData?.whatsapp_numero ?? '551108001233333'),
   }
 
-  const unitData = buildUnitData(unitRaw, central)
+  const unitData = buildUnitData(unitRaw)
 
   const dados = {
     orcamento: {
@@ -149,11 +158,12 @@ export default async function PublicQuotePage({ params }: Props) {
       valido_ate: quote.validade_ate ?? '',
       unidade_slug: unitData?.slug ?? '',
       paciente_nome: quote.lead?.nome?.split(' ')[0] ?? quote.paciente_nome?.split(' ')[0] ?? '',
-      responsavel_nome: quote.lead?.nome ?? '',
+      responsavel_nome: (data.responsavel as { full_name?: string } | null)?.full_name ?? '',
       itens: quote.items.map(it => ({
         produto: it.nome_snapshot,
         quantidade: it.quantidade,
-        valor_unitario: Number(it.valor_snapshot),
+        // valor_final já embute o desconto do item; a página recalcula qtd × unitário
+        valor_unitario: Math.round((Number(it.valor_final) / it.quantidade) * 100) / 100,
       })),
       condicoes_pagamento: [
         { titulo: 'À vista', detalhe: 'PIX · Dinheiro · Débito · Crédito à vista', desconto: 0.10 },

@@ -36,6 +36,20 @@ export interface Unit {
   cor:        string | null
   /** Migração 141. Fuso IANA da unidade (padrão America/Sao_Paulo); só o admin da marca altera. */
   fuso:       string
+  // Migração 162 — dados de exibição na página pública de orçamento
+  slug?:                  string | null
+  endereco?:              string | null
+  whatsapp?:              string | null
+  mapa_link?:             string | null
+  complemento?:           string | null
+  bairro?:                string | null
+  cep?:                   string | null
+  email?:                 string | null
+  foto?:                  string | null
+  cnpj?:                  string | null
+  usa_central_whatsapp?:  boolean
+  telefone_link?:         string | null
+  whatsapp_numero?:       string | null
 }
 
 /** Migração 143. Como um número de WhatsApp está ligado à unidade. */
@@ -455,6 +469,14 @@ export interface Product {
   valor_custo: number | null
   ativo:       boolean
   criado_em:   string
+  // Migração 162 — catálogo de exibição do orçamento online
+  slug?:           string | null
+  categoria?:      string | null
+  cor?:            string | null
+  protege_contra?: string[] | null
+  aplicacao?:      string | null
+  imagem?:         string | null
+  imagem_fit?:     'contain' | 'white' | 'cover' | null
 }
 
 export interface ProductPrice {

@@ -38,10 +38,10 @@ test('despacho: despacharEvento exportado com assinatura correta', () => {
   assert.ok(content.includes('fluxos: {'), 'retorna lista de fluxos')
 })
 
-// ─── 2. page.tsx dispara orcamento_visualizado ──────────────────────────────
+// ─── 2. route.ts (ver público) dispara orcamento_visualizado ────────────────
 
-test('despacho: page.tsx chama despacharEvento para orcamento_visualizado', () => {
-  const content = readSource('src', 'app', 'orcamento', 'ver', '[token]', 'page.tsx')
+test('despacho: ver/[token]/route.ts chama despacharEvento para orcamento_visualizado', () => {
+  const content = readSource('src', 'app', 'orcamento', 'ver', '[token]', 'route.ts')
 
   assert.ok(content.includes('despacharEvento'), 'importa/chama despacharEvento')
   assert.ok(content.includes('orcamento_visualizado'), 'gatilho orcamento_visualizado presente')
