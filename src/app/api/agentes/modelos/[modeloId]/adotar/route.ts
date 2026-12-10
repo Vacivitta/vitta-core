@@ -7,7 +7,7 @@ import type { IaAgenteTipo } from '@/types/database'
 
 export async function POST(
   request: Request,
-  { params }: { params: { modeloId: string } },
+  { params }: { params: Promise<{ modeloId: string }> },
 ) {
   const supabase = await createClient()
 
@@ -18,7 +18,7 @@ export async function POST(
   if (!profile) return NextResponse.json({ error: 'sem perfil' }, { status: 403 })
   if (profile.perfil === 'atendente') return NextResponse.json({ error: 'sem permissão' }, { status: 403 })
 
-  const modeloId = params.modeloId
+  const { modeloId } = await params
   const body = await request.json()
   const unitId = body.unitId as string
 

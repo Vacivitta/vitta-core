@@ -9,7 +9,7 @@ import type { ContextoAcao } from '@/lib/automacoes-v2/acoes'
 
 export async function POST(
   _request: Request,
-  { params }: { params: { sugestaoId: string } },
+  { params }: { params: Promise<{ sugestaoId: string }> },
 ) {
   const supabase = await createClient()
 
@@ -19,7 +19,7 @@ export async function POST(
   const { data: profile } = await buscarPerfil(supabase, user.id)
   if (!profile) return NextResponse.json({ error: 'sem perfil' }, { status: 403 })
 
-  const sugestaoId = params.sugestaoId
+  const { sugestaoId } = await params
 
   // Buscar sugestão
   const { data: sugestao } = await supabase
@@ -66,7 +66,7 @@ export async function POST(
 // ── Executar ação aprovada ───────────────────────────────────────────────────────
 
 async function executarAcaoAprovada(
-  supabase: ReturnType<typeof createClient>,
+  supabase: Awaited<ReturnType<typeof createClient>>,
   sugestao: { acao: string; parametros: Record<string, unknown>; lead_id: string; unit_id: string },
 ): Promise<{ ok: boolean; erro?: string }> {
   const acaoAutomacao: AcaoAutomacao = {

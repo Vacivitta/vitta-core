@@ -198,6 +198,7 @@ CREATE TRIGGER trg_block_agent_patient_action
   BEFORE INSERT OR UPDATE ON public.ia_agente_acoes
   FOR EACH ROW EXECUTE FUNCTION public.fn_block_agent_patient_action();
 
+ALTER TABLE public.ia_agente_acoes ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.ia_agente_acoes FROM PUBLIC, anon, authenticated;
 -- service_role pode ler (para validação no motor), gestor gerencia via agente
 GRANT SELECT ON public.ia_agente_acoes TO authenticated, service_role;
@@ -433,7 +434,7 @@ CREATE POLICY ia_sugestoes_atendente ON public.ia_sugestoes AS PERMISSIVE FOR SE
     AND lead_id IN (
       SELECT l.id FROM public.leads l
       WHERE l.unit_id IN (SELECT unit_id FROM user_units WHERE user_id = (SELECT auth.uid()))
-        AND l.atribuido_para = (SELECT auth.uid())
+        AND l.responsavel_id = (SELECT auth.uid())
     )
   );
 
@@ -590,9 +591,7 @@ BEGIN
          'ia_sugestoes', 'ia_agente_conhecimento_link', 'unidade_configs'
        )
   LOOP
-    IF EXISTS (
-      SELECT 1 FROM has_table_privilege('anon', format('public.%I', nome), 'SELECT')
-    ) THEN
+    IF has_table_privilege('anon', format('public.%I', nome), 'SELECT') THEN
       erros := erros || format('anon tem SELECT em %I; ', nome);
     END IF;
   END LOOP;

@@ -6,7 +6,7 @@ import { buscarPerfil } from '@/lib/supabase/perfil'
 
 export async function POST(
   _request: Request,
-  { params }: { params: { sugestaoId: string } },
+  { params }: { params: Promise<{ sugestaoId: string }> },
 ) {
   const supabase = await createClient()
 
@@ -16,7 +16,7 @@ export async function POST(
   const { data: profile } = await buscarPerfil(supabase, user.id)
   if (!profile) return NextResponse.json({ error: 'sem perfil' }, { status: 403 })
 
-  const sugestaoId = params.sugestaoId
+  const { sugestaoId } = await params
 
   const { data: sugestao } = await supabase
     .from('ia_sugestoes')

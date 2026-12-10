@@ -7,7 +7,7 @@ import type { IaConhecimentoTipo } from '@/types/database'
 
 export async function PATCH(
   request: Request,
-  { params }: { params: { id: string; conhecimentoId: string } },
+  { params }: { params: Promise<{ id: string; conhecimentoId: string }> },
 ) {
   const supabase = await createClient()
 
@@ -18,8 +18,8 @@ export async function PATCH(
   if (!profile) return NextResponse.json({ error: 'sem perfil' }, { status: 403 })
   if (profile.perfil === 'atendente') return NextResponse.json({ error: 'sem permissão' }, { status: 403 })
 
-  const agenteId = params.id
-  const conhecimentoId = params.conhecimentoId
+  const { id: agenteId } = await params
+  const { conhecimentoId } = await params
 
   const { data: agente } = await supabase
     .from('ia_agentes')
@@ -62,7 +62,7 @@ export async function PATCH(
 
 export async function DELETE(
   _request: Request,
-  { params }: { params: { id: string; conhecimentoId: string } },
+  { params }: { params: Promise<{ id: string; conhecimentoId: string }> },
 ) {
   const supabase = await createClient()
 
@@ -72,8 +72,8 @@ export async function DELETE(
   const { data: profile } = await buscarPerfil(supabase, user.id)
   if (!profile) return NextResponse.json({ error: 'sem perfil' }, { status: 403 })
 
-  const agenteId = params.id
-  const conhecimentoId = params.conhecimentoId
+  const { id: agenteId } = await params
+  const { conhecimentoId } = await params
 
   const { data: agente } = await supabase
     .from('ia_agentes')

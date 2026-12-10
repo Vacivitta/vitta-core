@@ -7,7 +7,7 @@ import type { IaConhecimentoTipo } from '@/types/database'
 
 export async function GET(
   _request: Request,
-  { params }: { params: { id: string } },
+  { params }: { params: Promise<{ id: string }> },
 ) {
   const supabase = await createClient()
 
@@ -17,7 +17,7 @@ export async function GET(
   const { data: profile } = await buscarPerfil(supabase, user.id)
   if (!profile) return NextResponse.json({ error: 'sem perfil' }, { status: 403 })
 
-  const agenteId = params.id
+  const { id: agenteId } = await params
 
   // Verificar acesso ao agente
   const { data: agente } = await supabase
@@ -43,7 +43,7 @@ export async function GET(
 
 export async function POST(
   request: Request,
-  { params }: { params: { id: string } },
+  { params }: { params: Promise<{ id: string }> },
 ) {
   const supabase = await createClient()
 
@@ -54,7 +54,7 @@ export async function POST(
   if (!profile) return NextResponse.json({ error: 'sem perfil' }, { status: 403 })
   if (profile.perfil === 'atendente') return NextResponse.json({ error: 'sem permissão' }, { status: 403 })
 
-  const agenteId = params.id
+  const { id: agenteId } = await params
 
   // Verificar acesso
   const { data: agente } = await supabase

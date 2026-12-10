@@ -19,7 +19,6 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { montarContexto, ContextoAgente } from '../contexto'
 import { anonimizarTexto, detectarDadosSaude } from '../conhecimento'
 import { ClienteIA, ChamadaLLM, ProvedorIA, ResultadoLLM } from '../cliente'
-import { buscarPerfil } from '@/lib/supabase/perfil'
 import { executarAcao, type ContextoAcao } from '../../automacoes-v2/acoes.ts'
 import type { AcaoAutomacao, ContextoExecucao } from '../../automacoes-v2/tipos.ts'
 
@@ -296,13 +295,14 @@ export async function analisarConversa(
       leadId,
       proposta,
       acaoPerm.nivel,
+      ctx,
     )
     resultados.push(resultado)
   }
 
   // 14. Gravar detalhe da execução
   if (execucaoId) {
-    await supabase.from('automacao_execucoes_detalhe').insert({
+    const { error: detalheErr } = await supabase.from('automacao_execucoes_detalhe').insert({
       execucao_id: execucaoId,
       agente_id: agenteId,
       analise: {
@@ -314,9 +314,9 @@ export async function analisarConversa(
       acoes_executadas: resultados.filter(r => r.resultado === 'executada'),
       estado_antes: { lead_status: ctx.lead?.status },
       estado_depois: {},
-    }).catch(() => {
-      // automacao_execucoes_detalhe pode não existir ainda (V2.0-E)
     })
+    // automacao_execucoes_detalhe pode não existir ainda (V2.0-E)
+    if (detalheErr) console.warn('[monitor] detalhe da execução não gravado:', detalheErr.message)
   }
 
   return {
@@ -340,6 +340,7 @@ async function processarAcaoProposta(
   leadId: string,
   proposta: AcaoProposta,
   nivel: string,
+  ctx: ContextoAgente,
 ): Promise<ResultadoAcao> {
   // Ações que falam com o paciente sempre viram sugestão
   const nivelFinal = (proposta.acao === 'enviar_modelo' || proposta.acao === 'executar_fluxo')
@@ -433,7 +434,6 @@ async function executarAcaoViaMotor(
           funnel_id: ctx.lead.funnel_id,
           status: ctx.lead.status,
           arquivado: ctx.lead.arquivado,
-          tags: ctx.lead.tags,
         }
       : undefined,
     dados_extras: {
@@ -499,18 +499,22 @@ async function notificarResponsavel(
   // Buscar o responsável pelo lead
   const { data: lead } = await supabase
     .from('leads')
-    .select('atribuido_para, unit_id')
+    .select('responsavel_id, unit_id')
     .eq('id', leadId)
     .single()
 
-  if (!lead?.atribuido_para) return
+  if (!lead?.responsavel_id) return
 
-  const perfilResult = await buscarPerfil(supabase, lead.atribuido_para, 'unit_id')
-  if (!perfilResult.data) return
-  const perfil = perfilResult.data
+  // Consulta direta: este caminho roda em cron, sem sessão de usuário.
+  const { data: perfil } = await supabase
+    .from('profiles')
+    .select('unit_id')
+    .eq('id', lead.responsavel_id)
+    .single()
+  if (!perfil) return
 
   await supabase.from('notifications').insert({
-    user_id: lead.atribuido_para,
+    user_id: lead.responsavel_id,
     unit_id: perfil.unit_id,
     modulo: 'agentes_ia',
     titulo: 'Sugestão do Monitor',

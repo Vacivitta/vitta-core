@@ -7,7 +7,7 @@ import { isFlagAtiva } from '@/lib/feature-flags'
 
 export async function POST(
   _request: Request,
-  { params }: { params: { sugestaoId: string } },
+  { params }: { params: Promise<{ sugestaoId: string }> },
 ) {
   const supabase = await createClient()
 
@@ -18,7 +18,7 @@ export async function POST(
   if (!profile) return NextResponse.json({ error: 'sem perfil' }, { status: 403 })
   if (profile.perfil === 'atendente') return NextResponse.json({ error: 'sem permissão' }, { status: 403 })
 
-  const sugestaoId = params.sugestaoId
+  const { sugestaoId } = await params
 
   // Buscar sugestão original
   const { data: sugestao, error: sugErr } = await supabase
@@ -74,16 +74,16 @@ export async function POST(
   // Notificar o responsável pelo lead
   const { data: lead } = await supabase
     .from('leads')
-    .select('atribuido_para')
+    .select('responsavel_id')
     .eq('id', sugestao.lead_id)
     .single()
 
-  if (lead?.atribuido_para) {
-    const { data: perfilResp } = await buscarPerfil(supabase, lead.atribuido_para, 'unit_id')
-    if (perfilResp.data) {
+  if (lead?.responsavel_id) {
+    const { data: perfilResp } = await buscarPerfil(supabase, lead.responsavel_id, 'unit_id')
+    if (perfilResp) {
       await supabase.from('notifications').insert({
-        user_id: lead.atribuido_para,
-        unit_id: perfilResp.data.unit_id,
+        user_id: lead.responsavel_id,
+        unit_id: perfilResp.unit_id,
         modulo: 'agentes_ia',
         titulo: 'Reversão sugerida pelo Monitor',
         mensagem: `O Monitor sugere desfazer "${sugestao.acao}": ${sugestao.motivo}`,
