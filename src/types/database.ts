@@ -647,7 +647,8 @@ export interface QuoteTemplate {
   id:                  string
   unit_id:             string
   nome:                string
-  age_group:           AgeGroup
+  // @deprecated age_group removido do fluxo — orçamentos usam foto da unidade
+  age_group?:          AgeGroup | null
   logo_url:            string | null
   cor_primaria:        string
   cor_secundaria:      string

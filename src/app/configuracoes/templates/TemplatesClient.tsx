@@ -2,8 +2,7 @@
 
 import { useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
-import type { QuoteTemplate, AgeGroup, Profile, TemplatePageImages } from '@/types/database'
-import { AGE_GROUP_LABELS } from '@/types/database'
+import type { QuoteTemplate, Profile, TemplatePageImages } from '@/types/database'
 import dynamic from 'next/dynamic'
 
 const PdfPreviewButton = dynamic(
@@ -20,7 +19,6 @@ interface Props {
 
 interface TemplateForm {
   nome:               string
-  age_group:          AgeGroup
   cor_primaria:       string
   cor_secundaria:     string
   cor_texto_conteudo: string
@@ -43,7 +41,7 @@ interface PageFiles {
 }
 
 const EMPTY_FORM: TemplateForm = {
-  nome: '', age_group: 'todos',
+  nome: '',
   cor_primaria: '#67bea0', cor_secundaria: '#185FA5', cor_texto_conteudo: '#ffffff',
   nome_clinica: '', endereco: '', cidade_estado: '',
   telefone_clinica: '', cnpj: '',
@@ -55,7 +53,6 @@ const EMPTY_FORM: TemplateForm = {
 function formFromTemplate(t: QuoteTemplate): TemplateForm {
   return {
     nome:               t.nome,
-    age_group:          t.age_group,
     cor_primaria:       t.cor_primaria,
     cor_secundaria:     t.cor_secundaria,
     cor_texto_conteudo: t.cor_texto_conteudo ?? '#ffffff',
@@ -214,7 +211,6 @@ function TemplateModal({ editing, unitId, onClose, onSaved }: TemplateModalProps
       id:                  templateId,
       unit_id:             unitId,
       nome:                form.nome.trim(),
-      age_group:           form.age_group,
       logo_url:            logoUrl,
       cor_primaria:        form.cor_primaria,
       cor_secundaria:      form.cor_secundaria,
@@ -290,7 +286,7 @@ function TemplateModal({ editing, unitId, onClose, onSaved }: TemplateModalProps
           </button>
         </div>
 
-        {/* Nome + faixa etária */}
+        {/* Nome */}
         <div className="px-6 pt-4 shrink-0 space-y-3">
           <div className="grid grid-cols-2 gap-3">
             <div className="col-span-2">
@@ -299,21 +295,9 @@ function TemplateModal({ editing, unitId, onClose, onSaved }: TemplateModalProps
                 type="text"
                 value={form.nome}
                 onChange={e => set('nome', e.target.value)}
-                placeholder="Ex: Padrão Adultos"
+                placeholder="Ex: Padrão"
                 className="w-full text-sm border border-gray-200 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-[#3E9849]"
               />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-gray-600 mb-1">Faixa etária</label>
-              <select
-                value={form.age_group}
-                onChange={e => set('age_group', e.target.value as AgeGroup)}
-                className="w-full text-sm border border-gray-200 rounded-xl px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-[#3E9849]"
-              >
-                {(Object.keys(AGE_GROUP_LABELS) as AgeGroup[]).map(k => (
-                  <option key={k} value={k}>{AGE_GROUP_LABELS[k]}</option>
-                ))}
-              </select>
             </div>
             <div className="flex items-end pb-0.5">
               <label className="flex items-center gap-2 cursor-pointer">
@@ -621,7 +605,7 @@ function TemplateCard({ template, onEdit, onDelete, onToggleDefault }: {
               {template.is_default && <span className="text-[10px] font-semibold bg-emerald-50 text-emerald-700 px-1.5 py-0.5 rounded-full">Padrão</span>}
             </div>
             <div className="flex items-center gap-2 mt-0.5 flex-wrap text-[11px] text-gray-400">
-              <span>{AGE_GROUP_LABELS[template.age_group]}</span>
+              {template.is_default && <span className="text-emerald-600">Padrão</span>}
               {template.nome_clinica && <span>· {template.nome_clinica}</span>}
               <span>· {template.validade_dias}d</span>
               <span>· {hasPages ? `${[paginas.capa, ...(paginas.intro??[]), paginas.encerramento].filter(Boolean).length} pág.` : 'sem imagens'}</span>
@@ -669,7 +653,6 @@ export default function TemplatesClient({ currentUser, initialTemplates }: Props
     setTemplates(prev => {
       const exists = prev.find(x => x.id === t.id)
       const updated = exists ? prev.map(x => x.id === t.id ? t : x) : [t, ...prev]
-      if (t.is_default) return updated.map(x => x.id !== t.id && x.age_group === t.age_group ? { ...x, is_default: false } : x)
       return updated
     })
     setModalOpen(false)
@@ -684,10 +667,8 @@ export default function TemplatesClient({ currentUser, initialTemplates }: Props
 
   async function handleToggleDefault(t: QuoteTemplate) {
     const { data } = await supabase.from('quote_templates').update({ is_default: true }).eq('id', t.id).select().single()
-    if (data) setTemplates(prev => prev.map(x => x.age_group === t.age_group ? { ...x, is_default: x.id === t.id } : x))
+    if (data) setTemplates(prev => prev.map(x => x.id === t.id ? { ...x, is_default: true } : x))
   }
-
-  const byAgeGroup: AgeGroup[] = ['todos', 'crianca', 'adulto', 'idoso']
 
   return (
     <div className="flex flex-col flex-1 overflow-hidden">
@@ -725,24 +706,18 @@ export default function TemplatesClient({ currentUser, initialTemplates }: Props
           </div>
         ) : (
           <div className="space-y-8">
-            {byAgeGroup.map(group => {
-              const groupTemplates = templates.filter(t => t.age_group === group)
-              if (!groupTemplates.length) return null
-              return (
-                <div key={group}>
-                  <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">{AGE_GROUP_LABELS[group]}</h2>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                    {groupTemplates.map(t => (
-                      <TemplateCard key={t.id} template={t}
-                        onEdit={() => { setEditing(t); setModalOpen(true) }}
-                        onDelete={() => handleDelete(t)}
-                        onToggleDefault={() => handleToggleDefault(t)}
-                      />
-                    ))}
-                  </div>
-                </div>
-              )
-            })}
+            <div>
+              <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Templates</h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {templates.map(t => (
+                  <TemplateCard key={t.id} template={t}
+                    onEdit={() => { setEditing(t); setModalOpen(true) }}
+                    onDelete={() => handleDelete(t)}
+                    onToggleDefault={() => handleToggleDefault(t)}
+                  />
+                ))}
+              </div>
+            </div>
           </div>
         )}
       </main>

@@ -1,0 +1,659 @@
+[
+  {
+    "produto_vittadesk": "Abrysvo - Pfizer (VSR)",
+    "slug": "abrysvo",
+    "nome": "VSR",
+    "marca": "Pfizer · Abrysvo",
+    "categoria": "Respiratório",
+    "cor": "#0e9fb0",
+    "descricao": "Previne infecções graves causadas pelo Vírus Sincicial Respiratório (VSR), como bronquiolite e pneumonia. Aplicada na gestação, protege o bebê nos primeiros meses de vida; também é indicada para adultos a partir de 60 anos.",
+    "protege_contra": [
+      "Bronquiolite",
+      "Pneumonia por VSR"
+    ],
+    "aplicacao": "Injetável",
+    "tipo": "Recombinante",
+    "imagem": "assets/vacinas/abrysvo.webp",
+    "imagem_fit": "cover"
+  },
+  {
+    "produto_vittadesk": "Anti-RhD",
+    "slug": "anti-rhd",
+    "nome": "Imunoglobulina Anti-RhD",
+    "marca": "Imunoglobulina humana anti-D",
+    "categoria": "Gestante",
+    "cor": "#d6336c",
+    "descricao": "Aplicada em gestantes Rh negativo para evitar a sensibilização ao fator Rh, protegendo a gestação atual e as futuras contra a doença hemolítica do recém-nascido.",
+    "protege_contra": [
+      "Doença hemolítica do recém-nascido"
+    ],
+    "aplicacao": "Injetável",
+    "tipo": "Imunoglobulina",
+    "imagem": "assets/vacinas/rhophylac.webp",
+    "imagem_fit": "white",
+    "obs": "Foto do Rhophylac (CSL Behring): confirmar se é a marca usada."
+  },
+  {
+    "produto_vittadesk": "Arexvy - GSK (VSR)",
+    "slug": "arexvy",
+    "nome": "VSR",
+    "marca": "GSK · Arexvy",
+    "categoria": "Respiratório",
+    "cor": "#0e9fb0",
+    "descricao": "Vacina que protege adultos, principalmente a partir de 60 anos, contra doenças respiratórias graves causadas pelo Vírus Sincicial Respiratório (VSR).",
+    "protege_contra": [
+      "Pneumonia por VSR",
+      "Doença respiratória por VSR"
+    ],
+    "aplicacao": "Injetável",
+    "tipo": "Recombinante adjuvada",
+    "imagem": "assets/vacinas/arexvy.webp",
+    "imagem_fit": "contain"
+  },
+  {
+    "produto_vittadesk": "Beyfortus - Sanofi (VSR)",
+    "slug": "beyfortus",
+    "nome": "VSR",
+    "marca": "Sanofi · Beyfortus",
+    "categoria": "Respiratório",
+    "cor": "#0e9fb0",
+    "descricao": "Anticorpo monoclonal (nirsevimabe) que oferece proteção imediata contra o VSR para bebês, em dose única, durante a temporada do vírus.",
+    "protege_contra": [
+      "Bronquiolite",
+      "Pneumonia por VSR"
+    ],
+    "aplicacao": "Injetável",
+    "tipo": "Anticorpo monoclonal",
+    "imagem": null,
+    "imagem_fit": null,
+    "obs": "Sem foto: baixar a da caixa (link no guia)."
+  },
+  {
+    "produto_vittadesk": "Dengue - Takeda (Qdenga)",
+    "slug": "qdenga",
+    "nome": "Dengue",
+    "marca": "Takeda · Qdenga",
+    "categoria": "Dengue",
+    "cor": "#e03131",
+    "descricao": "Vacina tetravalente de vírus vivos atenuados que protege contra os quatro sorotipos da dengue.",
+    "protege_contra": [
+      "Dengue tipo 1",
+      "Dengue tipo 2",
+      "Dengue tipo 3",
+      "Dengue tipo 4"
+    ],
+    "aplicacao": "Subcutânea",
+    "tipo": "Viva atenuada",
+    "imagem": "assets/vacinas/qdenga.webp",
+    "imagem_fit": "white"
+  },
+  {
+    "produto_vittadesk": "DTPa - GSK (Refortrix)",
+    "slug": "refortrix",
+    "nome": "Tríplice Bacteriana (dTpa)",
+    "marca": "GSK · Refortrix",
+    "categoria": "Reforço",
+    "cor": "#1673e6",
+    "descricao": "Reforço contra difteria, tétano e coqueluche para adolescentes, adultos e gestantes. Na gestação, também ajuda a proteger o bebê nos primeiros meses.",
+    "protege_contra": [
+      "Difteria",
+      "Tétano",
+      "Coqueluche"
+    ],
+    "aplicacao": "Injetável",
+    "tipo": "Inativada acelular",
+    "imagem": "assets/vacinas/refortrix.webp",
+    "imagem_fit": "contain"
+  },
+  {
+    "produto_vittadesk": "DTPa+IPV - GSK (Refortrix IPV)",
+    "slug": "refortrix-ipv",
+    "nome": "Tríplice Bacteriana + Pólio",
+    "marca": "GSK · Refortrix IPV",
+    "categoria": "Reforço",
+    "cor": "#1673e6",
+    "descricao": "Vacina combinada que protege contra quatro doenças graves: difteria, tétano, coqueluche e poliomielite.",
+    "protege_contra": [
+      "Difteria",
+      "Tétano",
+      "Coqueluche",
+      "Poliomielite"
+    ],
+    "aplicacao": "Injetável",
+    "tipo": "Inativada acelular",
+    "imagem": "assets/vacinas/refortrix-ipv.webp",
+    "imagem_fit": "cover"
+  },
+  {
+    "produto_vittadesk": "DTPa+IPV - SANOFI (Tetraxim IPV)",
+    "slug": "tetraxim",
+    "nome": "Tríplice Bacteriana + Pólio",
+    "marca": "Sanofi · Tetraxim",
+    "categoria": "Infantil",
+    "cor": "#17a06a",
+    "descricao": "Vacina combinada que protege contra quatro doenças graves: difteria, tétano, coqueluche e poliomielite.",
+    "protege_contra": [
+      "Difteria",
+      "Tétano",
+      "Coqueluche",
+      "Poliomielite"
+    ],
+    "aplicacao": "Injetável",
+    "tipo": "Inativada acelular",
+    "imagem": "assets/vacinas/tetraxim.webp",
+    "imagem_fit": "white",
+    "obs": "Foto de embalagem estrangeira."
+  },
+  {
+    "produto_vittadesk": "DTPa - Sanofi (Adacel)",
+    "slug": "adacel",
+    "nome": "Tríplice Bacteriana (dTpa)",
+    "marca": "Sanofi · Adacel",
+    "categoria": "Reforço",
+    "cor": "#1673e6",
+    "descricao": "Estimula o organismo a produzir anticorpos e memória imunológica contra três infecções graves: difteria, tétano e coqueluche.",
+    "protege_contra": [
+      "Difteria",
+      "Tétano",
+      "Coqueluche"
+    ],
+    "aplicacao": "Injetável",
+    "tipo": "Inativada acelular",
+    "imagem": "assets/vacinas/adacel.webp",
+    "imagem_fit": "cover",
+    "obs": "Foto de embalagem estrangeira."
+  },
+  {
+    "produto_vittadesk": "Febre Amarela - SANOFI (Stamaril)",
+    "slug": "stamaril",
+    "nome": "Febre Amarela",
+    "marca": "Sanofi · Stamaril",
+    "categoria": "Viagem",
+    "cor": "#b7791f",
+    "descricao": "Vacina de vírus vivo atenuado que protege contra a febre amarela. Indicada para quem vive ou viaja para áreas com circulação do vírus.",
+    "protege_contra": [
+      "Febre amarela"
+    ],
+    "aplicacao": "Subcutânea",
+    "tipo": "Viva atenuada",
+    "imagem": "assets/vacinas/stamaril.webp",
+    "imagem_fit": "contain"
+  },
+  {
+    "produto_vittadesk": "Febre Tifóide - SANOFI (Typhim)",
+    "slug": "typhim",
+    "nome": "Febre Tifoide",
+    "marca": "Sanofi · Typhim Vi",
+    "categoria": "Viagem",
+    "cor": "#b7791f",
+    "descricao": "Vacina inativada para prevenir a febre tifoide, infecção bacteriana grave transmitida por água ou alimentos contaminados.",
+    "protege_contra": [
+      "Febre tifoide"
+    ],
+    "aplicacao": "Injetável",
+    "tipo": "Polissacarídica inativada",
+    "imagem": null,
+    "imagem_fit": null,
+    "obs": "Sem foto."
+  },
+  {
+    "produto_vittadesk": "Hepatite A Adulto - MSD (Vaqta)",
+    "slug": "vaqta-adulto",
+    "nome": "Hepatite A",
+    "marca": "MSD · Vaqta Adulto",
+    "categoria": "Hepatite",
+    "cor": "#c2410c",
+    "descricao": "Estimula o sistema imunológico a criar anticorpos, protegendo o fígado contra a hepatite A.",
+    "protege_contra": [
+      "Hepatite A"
+    ],
+    "aplicacao": "Injetável",
+    "tipo": "Inativada",
+    "imagem": "assets/vacinas/vaqta-adulto.webp",
+    "imagem_fit": "contain"
+  },
+  {
+    "produto_vittadesk": "Hepatite A+B - GSK (Twinrix)",
+    "slug": "twinrix",
+    "nome": "Hepatite A e B",
+    "marca": "GSK · Twinrix",
+    "categoria": "Hepatite",
+    "cor": "#c2410c",
+    "descricao": "Vacina combinada que protege contra as hepatites A e B, prevenindo infecções graves do fígado.",
+    "protege_contra": [
+      "Hepatite A",
+      "Hepatite B"
+    ],
+    "aplicacao": "Injetável",
+    "tipo": "Inativada e recombinante",
+    "imagem": "assets/vacinas/twinrix.webp",
+    "imagem_fit": "contain"
+  },
+  {
+    "produto_vittadesk": "Hepatite A Infantil - GSK (Havrix)",
+    "slug": "havrix",
+    "nome": "Hepatite A Infantil",
+    "marca": "GSK · Havrix",
+    "categoria": "Hepatite",
+    "cor": "#c2410c",
+    "descricao": "Estimula o sistema imunológico a criar anticorpos, protegendo o fígado contra a hepatite A.",
+    "protege_contra": [
+      "Hepatite A"
+    ],
+    "aplicacao": "Injetável",
+    "tipo": "Inativada",
+    "imagem": null,
+    "imagem_fit": null,
+    "obs": "Sem foto: baixar a da caixa (link no guia)."
+  },
+  {
+    "produto_vittadesk": "Hepatite A Infantil - MSD (Vaqta)",
+    "slug": "vaqta-infantil",
+    "nome": "Hepatite A Infantil",
+    "marca": "MSD · Vaqta Pediátrico",
+    "categoria": "Hepatite",
+    "cor": "#c2410c",
+    "descricao": "Estimula o sistema imunológico a criar anticorpos, protegendo o fígado contra a hepatite A.",
+    "protege_contra": [
+      "Hepatite A"
+    ],
+    "aplicacao": "Injetável",
+    "tipo": "Inativada",
+    "imagem": "assets/vacinas/vaqta-infantil.webp",
+    "imagem_fit": "contain"
+  },
+  {
+    "produto_vittadesk": "Hepatite B Infantil - GSK (Engerix)",
+    "slug": "engerix-b",
+    "nome": "Hepatite B Infantil",
+    "marca": "GSK · Engerix-B",
+    "categoria": "Hepatite",
+    "cor": "#c2410c",
+    "descricao": "Vacina recombinante que previne a infecção pelo vírus da hepatite B e suas complicações, como cirrose e câncer de fígado.",
+    "protege_contra": [
+      "Hepatite B",
+      "Cirrose",
+      "Câncer de fígado"
+    ],
+    "aplicacao": "Injetável",
+    "tipo": "Recombinante",
+    "imagem": "assets/vacinas/engerix-b.webp",
+    "imagem_fit": "white",
+    "obs": "Foto de embalagem estrangeira."
+  },
+  {
+    "produto_vittadesk": "Herpes Zoster - GSK (Shingrix)",
+    "slug": "shingrix",
+    "nome": "Herpes-Zóster",
+    "marca": "GSK · Shingrix",
+    "categoria": "Adulto 50+",
+    "cor": "#8a4fd8",
+    "descricao": "Vacina recombinante altamente eficaz contra o herpes-zóster (cobreiro) e suas complicações, como a dor crônica.",
+    "protege_contra": [
+      "Herpes-zóster",
+      "Neuralgia pós-herpética"
+    ],
+    "aplicacao": "Injetável",
+    "tipo": "Recombinante adjuvada",
+    "imagem": "assets/vacinas/shingrix.webp",
+    "imagem_fit": "contain"
+  },
+  {
+    "produto_vittadesk": "Hexavalente - GSK (Infanrix Hexa)",
+    "slug": "infanrix-hexa",
+    "nome": "Hexavalente",
+    "marca": "GSK · Infanrix Hexa",
+    "categoria": "Infantil",
+    "cor": "#17a06a",
+    "descricao": "Vacina combinada que protege contra 6 doenças graves da infância em uma única injeção.",
+    "protege_contra": [
+      "Difteria",
+      "Tétano",
+      "Coqueluche",
+      "Poliomielite",
+      "Hepatite B",
+      "Haemophilus b"
+    ],
+    "aplicacao": "Injetável",
+    "tipo": "Combinada acelular",
+    "imagem": "assets/vacinas/infanrix-hexa.webp",
+    "imagem_fit": "contain"
+  },
+  {
+    "produto_vittadesk": "Hexavalente - Sanofi (Hexaxim)",
+    "slug": "hexaxim",
+    "nome": "Hexavalente",
+    "marca": "Sanofi · Hexaxim",
+    "categoria": "Infantil",
+    "cor": "#17a06a",
+    "descricao": "Vacina combinada que protege contra 6 doenças graves da infância em uma única injeção.",
+    "protege_contra": [
+      "Difteria",
+      "Tétano",
+      "Coqueluche",
+      "Poliomielite",
+      "Hepatite B",
+      "Haemophilus b"
+    ],
+    "aplicacao": "Injetável",
+    "tipo": "Combinada acelular",
+    "imagem": "assets/vacinas/hexaxim.webp",
+    "imagem_fit": "contain"
+  },
+  {
+    "produto_vittadesk": "HPV Nonavalente - MSD (Gardasil)",
+    "slug": "gardasil-9",
+    "nome": "HPV Nonavalente",
+    "marca": "MSD · Gardasil 9",
+    "categoria": "HPV",
+    "cor": "#d6336c",
+    "descricao": "Protege contra 9 tipos do HPV, prevenindo infecções persistentes, verrugas genitais e diversos tipos de câncer.",
+    "protege_contra": [
+      "HPV (9 tipos)",
+      "Câncer de colo do útero",
+      "Verrugas genitais",
+      "Outros cânceres por HPV"
+    ],
+    "aplicacao": "Injetável",
+    "tipo": "Recombinante",
+    "imagem": "assets/vacinas/gardasil-9.webp",
+    "imagem_fit": "contain"
+  },
+  {
+    "produto_vittadesk": "Meningite ACWY - GSK (Menveo)",
+    "slug": "menveo",
+    "nome": "Meningite ACWY",
+    "marca": "GSK · Menveo",
+    "categoria": "Meningite",
+    "cor": "#8a4fd8",
+    "descricao": "Protege contra doenças graves e infecções generalizadas causadas pelos sorogrupos A, C, W e Y do meningococo.",
+    "protege_contra": [
+      "Meningite A",
+      "Meningite C",
+      "Meningite W",
+      "Meningite Y"
+    ],
+    "aplicacao": "Injetável",
+    "tipo": "Conjugada",
+    "imagem": "assets/vacinas/menveo.webp",
+    "imagem_fit": "contain"
+  },
+  {
+    "produto_vittadesk": "Meningite ACWY - Pfizer (Nimenrix)",
+    "slug": "nimenrix",
+    "nome": "Meningite ACWY",
+    "marca": "Pfizer · Nimenrix",
+    "categoria": "Meningite",
+    "cor": "#8a4fd8",
+    "descricao": "Protege contra doenças graves e infecções generalizadas causadas pelos sorogrupos A, C, W e Y do meningococo.",
+    "protege_contra": [
+      "Meningite A",
+      "Meningite C",
+      "Meningite W",
+      "Meningite Y"
+    ],
+    "aplicacao": "Injetável",
+    "tipo": "Conjugada",
+    "imagem": "assets/vacinas/nimenrix.webp",
+    "imagem_fit": "contain"
+  },
+  {
+    "produto_vittadesk": "Meningite ACWY - Sanofi (Menquadfi)",
+    "slug": "menquadfi",
+    "nome": "Meningite ACWY",
+    "marca": "Sanofi · MenQuadfi",
+    "categoria": "Meningite",
+    "cor": "#8a4fd8",
+    "descricao": "Protege contra doenças graves e infecções generalizadas causadas pelos sorogrupos A, C, W e Y do meningococo.",
+    "protege_contra": [
+      "Meningite A",
+      "Meningite C",
+      "Meningite W",
+      "Meningite Y"
+    ],
+    "aplicacao": "Injetável",
+    "tipo": "Conjugada",
+    "imagem": "assets/vacinas/menquadfi.webp",
+    "imagem_fit": "cover",
+    "obs": "Foto de embalagem estrangeira."
+  },
+  {
+    "produto_vittadesk": "Meningite B - GSK (Bexsero)",
+    "slug": "bexsero",
+    "nome": "Meningite B",
+    "marca": "GSK · Bexsero",
+    "categoria": "Meningite",
+    "cor": "#8a4fd8",
+    "descricao": "Vacina recombinante que protege contra a infecção pela bactéria meningococo do sorogrupo B.",
+    "protege_contra": [
+      "Meningite B",
+      "Infecção generalizada"
+    ],
+    "aplicacao": "Injetável",
+    "tipo": "Recombinante",
+    "imagem": "assets/vacinas/bexsero.webp",
+    "imagem_fit": "contain"
+  },
+  {
+    "produto_vittadesk": "Palivizumabe - (VSR)",
+    "slug": "palivizumabe",
+    "nome": "Palivizumabe",
+    "marca": "Anticorpo monoclonal · Synagis",
+    "categoria": "Respiratório",
+    "cor": "#0e9fb0",
+    "descricao": "Anticorpo que neutraliza o Vírus Sincicial Respiratório (VSR), principal causador de infecções respiratórias graves em bebês, como bronquiolite e pneumonia.",
+    "protege_contra": [
+      "Bronquiolite",
+      "Pneumonia por VSR"
+    ],
+    "aplicacao": "Injetável",
+    "tipo": "Anticorpo monoclonal",
+    "imagem": "assets/vacinas/synagis.webp",
+    "imagem_fit": "white",
+    "obs": "Foto de embalagem estrangeira."
+  },
+  {
+    "produto_vittadesk": "Pentavalente - GSK (Infanix Penta)",
+    "slug": "infanrix-penta",
+    "nome": "Pentavalente",
+    "marca": "GSK · Infanrix Penta",
+    "categoria": "Infantil",
+    "cor": "#17a06a",
+    "descricao": "Vacina combinada acelular que protege contra cinco doenças em uma única aplicação.",
+    "protege_contra": [
+      "Difteria",
+      "Tétano",
+      "Coqueluche",
+      "Poliomielite",
+      "Haemophilus b"
+    ],
+    "aplicacao": "Injetável",
+    "tipo": "Combinada acelular",
+    "imagem": "assets/vacinas/infanrix-penta.webp",
+    "imagem_fit": "contain",
+    "obs": "No VittaDesk o nome está como 'Infanix' (falta o r)."
+  },
+  {
+    "produto_vittadesk": "Pentavalente - Sanofi (Pentaxim)",
+    "slug": "pentaxim",
+    "nome": "Pentavalente",
+    "marca": "Sanofi · Pentaxim",
+    "categoria": "Infantil",
+    "cor": "#17a06a",
+    "descricao": "Vacina combinada acelular que protege contra cinco doenças em uma única aplicação.",
+    "protege_contra": [
+      "Difteria",
+      "Tétano",
+      "Coqueluche",
+      "Poliomielite",
+      "Haemophilus b"
+    ],
+    "aplicacao": "Injetável",
+    "tipo": "Combinada acelular",
+    "imagem": "assets/vacinas/pentaxim.webp",
+    "imagem_fit": "cover"
+  },
+  {
+    "produto_vittadesk": "Pneumocócica 13 - Pfizer (Prevenar 13V)",
+    "slug": "prevenar-13",
+    "nome": "Pneumocócica 13",
+    "marca": "Pfizer · Prevenar 13",
+    "categoria": "Pneumonia",
+    "cor": "#1673e6",
+    "descricao": "Vacina conjugada que protege contra 13 sorotipos do pneumococo, prevenindo doenças graves como pneumonia, meningite e otite.",
+    "protege_contra": [
+      "Pneumonia",
+      "Meningite",
+      "Otite",
+      "Bacteremia"
+    ],
+    "aplicacao": "Injetável",
+    "tipo": "Conjugada",
+    "imagem": "assets/vacinas/prevenar-13.webp",
+    "imagem_fit": "contain"
+  },
+  {
+    "produto_vittadesk": "Pneumocócica 15 - MSD (Vaxneuvance)",
+    "slug": "vaxneuvance",
+    "nome": "Pneumocócica 15",
+    "marca": "MSD · Vaxneuvance",
+    "categoria": "Pneumonia",
+    "cor": "#1673e6",
+    "descricao": "Vacina conjugada que protege contra 15 sorotipos do pneumococo, prevenindo pneumonia, meningite, otite e sepse.",
+    "protege_contra": [
+      "Pneumonia",
+      "Meningite",
+      "Otite",
+      "Sepse"
+    ],
+    "aplicacao": "Injetável",
+    "tipo": "Conjugada",
+    "imagem": "assets/vacinas/vaxneuvance.webp",
+    "imagem_fit": "white"
+  },
+  {
+    "produto_vittadesk": "Pneumocócica 20 - Pfizer (Prevenar 20)",
+    "slug": "prevenar-20",
+    "nome": "Pneumocócica 20",
+    "marca": "Pfizer · Prevenar 20",
+    "categoria": "Pneumonia",
+    "cor": "#1673e6",
+    "descricao": "Imunizante conjugado com a mais ampla proteção disponível: cobre 20 sorotipos da bactéria pneumococo.",
+    "protege_contra": [
+      "Pneumonia",
+      "Meningite",
+      "Otite",
+      "Bacteremia"
+    ],
+    "aplicacao": "Injetável",
+    "tipo": "Conjugada",
+    "imagem": "assets/vacinas/prevenar-20.webp",
+    "imagem_fit": "white",
+    "obs": "Foto em baixa resolução: trocar."
+  },
+  {
+    "produto_vittadesk": "Pneumocócica 23 - MSD (Pneumovax)",
+    "slug": "pneumovax-23",
+    "nome": "Pneumocócica 23",
+    "marca": "MSD · Pneumovax 23",
+    "categoria": "Pneumonia",
+    "cor": "#1673e6",
+    "descricao": "Protege contra 23 sorotipos do pneumococo, prevenindo doenças graves como pneumonia, meningite e bacteremia.",
+    "protege_contra": [
+      "Pneumonia",
+      "Meningite",
+      "Bacteremia"
+    ],
+    "aplicacao": "Injetável",
+    "tipo": "Polissacarídica",
+    "imagem": "assets/vacinas/pneumovax-23.webp",
+    "imagem_fit": "contain"
+  },
+  {
+    "produto_vittadesk": "Rotavirus Pentavalente - (Rotateq)",
+    "slug": "rotateq",
+    "nome": "Rotavírus Pentavalente",
+    "marca": "MSD · RotaTeq",
+    "categoria": "Intestinal",
+    "cor": "#e08a00",
+    "descricao": "Vacina oral, em gotinhas, que previne a gastroenterite (diarreia e vômitos intensos) causada pelo rotavírus.",
+    "protege_contra": [
+      "Gastroenterite",
+      "Desidratação grave"
+    ],
+    "aplicacao": "Oral (gotinhas)",
+    "tipo": "Viva atenuada",
+    "imagem": "assets/vacinas/rotateq.webp",
+    "imagem_fit": "contain"
+  },
+  {
+    "produto_vittadesk": "Tetraviral - MSD (Proquad)",
+    "slug": "proquad",
+    "nome": "Tetraviral",
+    "marca": "MSD · ProQuad",
+    "categoria": "Infantil",
+    "cor": "#17a06a",
+    "descricao": "Vacina combinada de vírus vivos atenuados que protege contra quatro doenças em uma única aplicação.",
+    "protege_contra": [
+      "Sarampo",
+      "Caxumba",
+      "Rubéola",
+      "Varicela"
+    ],
+    "aplicacao": "Subcutânea",
+    "tipo": "Viva atenuada",
+    "imagem": "assets/vacinas/proquad.webp",
+    "imagem_fit": "white"
+  },
+  {
+    "produto_vittadesk": "Tríplice Viral - MSD (MMR)",
+    "slug": "mmr-ii",
+    "nome": "Tríplice Viral",
+    "marca": "MSD · M-M-R II",
+    "categoria": "Infantil",
+    "cor": "#17a06a",
+    "descricao": "Vacina de vírus vivos atenuados que previne sarampo, caxumba e rubéola.",
+    "protege_contra": [
+      "Sarampo",
+      "Caxumba",
+      "Rubéola"
+    ],
+    "aplicacao": "Subcutânea",
+    "tipo": "Viva atenuada",
+    "imagem": "assets/vacinas/mmr-ii.webp",
+    "imagem_fit": "contain"
+  },
+  {
+    "produto_vittadesk": "Vacina Gripe",
+    "slug": "gripe",
+    "nome": "Gripe (Influenza)",
+    "marca": "Vacina da gripe",
+    "categoria": "Respiratório",
+    "cor": "#0e9fb0",
+    "descricao": "Vacina inativada que protege contra os vírus da gripe (influenza) em circulação na temporada.",
+    "protege_contra": [
+      "Gripe (influenza)"
+    ],
+    "aplicacao": "Injetável",
+    "tipo": "Inativada",
+    "imagem": null,
+    "imagem_fit": null,
+    "obs": "Sem foto: confirmar a marca usada."
+  },
+  {
+    "produto_vittadesk": "Varicela - MSD (Varivax)",
+    "slug": "varivax",
+    "nome": "Varicela",
+    "marca": "MSD · Varivax",
+    "categoria": "Infantil",
+    "cor": "#17a06a",
+    "descricao": "Vacina de vírus vivos atenuados que previne a varicela (catapora).",
+    "protege_contra": [
+      "Varicela (catapora)"
+    ],
+    "aplicacao": "Subcutânea",
+    "tipo": "Viva atenuada",
+    "imagem": "assets/vacinas/varivax.webp",
+    "imagem_fit": "contain"
+  }
+]
