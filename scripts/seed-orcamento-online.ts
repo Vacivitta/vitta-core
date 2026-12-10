@@ -58,7 +58,7 @@ async function main() {
       descricao:      p.descricao ?? null,
       protege_contra: p.protege_contra ?? [],
       aplicacao:      p.aplicacao ?? null,
-      tipo:           p.tipo ?? null,
+      tipo_vacina:    p.tipo ?? null,
       imagem:         p.imagem ? `/orcamento-online/${p.imagem}` : null,
       imagem_fit:     p.imagem_fit ?? 'contain',
     }

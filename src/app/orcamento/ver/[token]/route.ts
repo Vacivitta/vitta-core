@@ -104,7 +104,7 @@ export async function GET(_req: Request, { params }: RouteContext) {
   // Buscar produtos do catálogo que correspondem aos itens do orçamento.
   // Prefere a unidade do orçamento; se ela não tiver nada semeado, usa outra.
   const productNames = quote.items.map(i => i.nome_snapshot).filter(Boolean)
-  const productCols = 'nome,slug,categoria,cor,descricao,protege_contra,aplicacao,tipo,imagem,imagem_fit'
+  const productCols = 'nome,slug,categoria,cor,descricao,protege_contra,aplicacao,tipo_vacina,imagem,imagem_fit'
   const { data: unitProducts } = await supabase
     .from('products')
     .select(productCols)
@@ -129,7 +129,7 @@ export async function GET(_req: Request, { params }: RouteContext) {
         descricao: p.descricao ? String(p.descricao) : '',
         protege_contra: Array.isArray(p.protege_contra) ? p.protege_contra : [],
         aplicacao: p.aplicacao ? String(p.aplicacao) : '—',
-        tipo: p.tipo ? String(p.tipo) : '—',
+        tipo: p.tipo_vacina ? String(p.tipo_vacina) : '—',
         imagem: p.imagem ? String(p.imagem) : null,
         imagem_fit: p.imagem_fit ?? 'contain',
       }

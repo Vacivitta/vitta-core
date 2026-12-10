@@ -475,6 +475,7 @@ export interface Product {
   cor?:            string | null
   protege_contra?: string[] | null
   aplicacao?:      string | null
+  tipo_vacina?:    string | null
   imagem?:         string | null
   imagem_fit?:     'contain' | 'white' | 'cover' | null
 }

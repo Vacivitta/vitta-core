@@ -11,7 +11,9 @@ ALTER TABLE products ADD COLUMN IF NOT EXISTS cor             TEXT DEFAULT '#167
 ALTER TABLE products ADD COLUMN IF NOT EXISTS descricao       TEXT;
 ALTER TABLE products ADD COLUMN IF NOT EXISTS protege_contra  TEXT[] DEFAULT '{}';
 ALTER TABLE products ADD COLUMN IF NOT EXISTS aplicacao       TEXT;
-ALTER TABLE products ADD COLUMN IF NOT EXISTS tipo            TEXT;
+-- products.tipo já existe com CHECK próprio (tipo de produto no app);
+-- o "tipo" do catálogo (Recombinante, Inativada...) fica em coluna separada
+ALTER TABLE products ADD COLUMN IF NOT EXISTS tipo_vacina     TEXT;
 ALTER TABLE products ADD COLUMN IF NOT EXISTS imagem          TEXT;
 ALTER TABLE products ADD COLUMN IF NOT EXISTS imagem_fit      TEXT DEFAULT 'contain'
   CHECK (imagem_fit IS NULL OR imagem_fit IN ('contain', 'white', 'cover'));
@@ -43,12 +45,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_units_slug ON units(slug) WHERE slug IS NO
 -- Marcamos como deprecated. O código novo não usa mais.
 -- Quando os templates forem limpos manualmente, podemos dropar a coluna.
 
--- ── 4. Trigger de atualização ─────────────────────────────────────────────
-
-CREATE TRIGGER products_updated_at
-  BEFORE UPDATE ON products
-  FOR EACH ROW EXECUTE FUNCTION set_updated_at();
-
-CREATE TRIGGER units_updated_at
-  BEFORE UPDATE ON units
-  FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+-- ── 4. Sem trigger de atualização ─────────────────────────────────────────
+-- units/products não têm coluna updated_at/atualizado_em; o set_updated_at()
+-- da 001 grava NEW.updated_at e quebraria todo UPDATE nessas tabelas.
