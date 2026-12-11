@@ -15,6 +15,7 @@
  */
 import { NextRequest, NextResponse } from 'next/server'
 import { cronAutorizado } from '@/lib/auth/cron'
+import { motorAntigoAtivo } from '@/lib/feature-flags'
 import { createClient } from '@supabase/supabase-js'
 import { resumoErro } from '@/lib/log-seguro'
 import {
@@ -83,9 +84,13 @@ export async function POST(req: NextRequest) {
   }
 
   let totalProcessed = 0
+  // Unidade no motor V2 não roda as regras antigas (os fluxos de lead_verificado assumem)
+  const motorAntigo = new Map<string, boolean>()
 
   for (const auto of automations) {
     try {
+      if (!motorAntigo.has(auto.unit_id)) motorAntigo.set(auto.unit_id, await motorAntigoAtivo(admin, auto.unit_id))
+      if (!motorAntigo.get(auto.unit_id)) continue
       const count = await processAutomation(admin, auto)
       totalProcessed += count
     } catch (e) {

@@ -25,9 +25,10 @@ ARG NEXT_PUBLIC_APP_URL
 ENV NEXT_PUBLIC_SUPABASE_URL=$NEXT_PUBLIC_SUPABASE_URL \
     NEXT_PUBLIC_SUPABASE_ANON_KEY=$NEXT_PUBLIC_SUPABASE_ANON_KEY \
     NEXT_PUBLIC_APP_URL=$NEXT_PUBLIC_APP_URL \
-    NEXT_TELEMETRY_DISABLED=1 \
-    NEXT_TURBOPACK=0
+    NEXT_TELEMETRY_DISABLED=1
 
+# O Next 16 compila com Turbopack. NEXT_TURBOPACK=0 não muda isso (o next build
+# não lê essa variável); para webpack seria `next build --webpack`.
 RUN npm run build
 
 # ── Execução ─────────────────────────────────────────────────────────────────

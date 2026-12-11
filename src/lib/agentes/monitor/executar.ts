@@ -436,6 +436,7 @@ async function executarAcaoViaMotor(
           arquivado: ctx.lead.arquivado,
         }
       : undefined,
+    origem: 'agente',
     dados_extras: {
       agente_id: ctx.agente.id,
       execucao_id: execucaoId,

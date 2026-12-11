@@ -77,6 +77,17 @@ export async function isFlagAtiva(
  * Liga ou desliga a flag de uma unidade. Só o servidor chama: a escrita é
  * decisão de quem opera a unidade, não do app.
  */
+/**
+ * O motor de automação atual roda nesta unidade? Uma unidade tem um motor só:
+ * com AUTOMACAO_V2_ATIVA ligada, as regras antigas (wa_automations,
+ * wa_timed_automations, quote_automations) param e os fluxos V2 assumem — senão
+ * as duas engrenagens agiriam no mesmo evento (mensagem dobrada, etapa movida
+ * duas vezes).
+ */
+export async function motorAntigoAtivo(supabase: SupabaseClient, unitId: string): Promise<boolean> {
+  return !await isFlagAtiva('AUTOMACAO_V2_ATIVA', supabase, unitId)
+}
+
 export async function setFlagAtiva(
   flag: string,
   ativo: boolean,

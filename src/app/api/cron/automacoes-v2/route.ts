@@ -23,14 +23,24 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { cronAutorizado } from '@/lib/auth/cron'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { despacharEvento, executarFluxo, limparLocksExpirados, montarContexto } from '@/lib/automacoes-v2'
+import { executarFluxo, limparLocksExpirados, montarContexto } from '@/lib/automacoes-v2'
 import { isFlagAtiva } from '@/lib/feature-flags'
 import { faixaDoDia, antecedenciaDoFunil } from '@/lib/agendamento'
 import { FUSO_BR } from '@/lib/datas-br'
-import type { AutomacaoFluxo, TriggerAutomacao } from '@/lib/automacoes-v2'
+import type { AutomacaoFluxo } from '@/lib/automacoes-v2'
 import type { FunnelConfig } from '@/types/database'
 
 export const maxDuration = 60
+
+/**
+ * Quantos leads cada fluxo processa por rodada. O cron roda a cada minuto: o
+ * que passar do limite fica para a próxima rodada, e a rodada não estoura o
+ * maxDuration numa unidade com milhares de candidatos.
+ */
+const LIMITE_POR_FLUXO = 100
+
+/** Resultados que contam como "este fluxo já agiu neste lead". */
+const JA_AGIU = ['sucesso', 'aguardando', 'executando', 'falhou']
 
 type Admin = ReturnType<typeof createAdminClient>
 
@@ -77,6 +87,10 @@ async function handler(req: NextRequest) {
     // Fluxos de data: o dia do agendamento chegou, ou falta um dia. Cada
     // fluxo é olhado por conta própria: o dia depende da antecedência do
     // funil dele, e dois funis podem ter antecedências diferentes.
+    //
+    // Uma vez por dia: o cron passa a cada minuto pelo mesmo lead enquanto
+    // ele estiver na faixa do dia, e o aviso não pode sair a cada minuto.
+    const inicioDoDia = faixaDoDia(await fusoDaUnidade(supabase, unitId), 0).inicio.toISOString()
     for (const fluxo of daUnidade) {
       if (fluxo.gatilho !== 'data_chegou' && fluxo.gatilho !== 'data_dia_anterior') continue
 
@@ -84,17 +98,27 @@ async function handler(req: NextRequest) {
         ? 0
         : await antecedenciaDoFluxo(supabase, fluxo)
 
-      for (const lead of await leadsAgendados(supabase, unitId, dias)) {
+      const candidatos = await leadsAgendados(supabase, unitId, dias)
+      const marcos = new Map(candidatos.map(lead => [lead, inicioDoDia]))
+      for (const lead of await aindaNaoAgiu(supabase, fluxo.id, marcos)) {
         await executarParaLead(supabase, unitId, lead, fluxo, resumo)
       }
     }
 
     // Fluxos de verificação periódica
+    //
+    // Uma vez por ocorrência: o fluxo age no lead parado (ou sem resposta, ou
+    // sem tarefa) uma vez, e só volta a agir depois que algo mudou — o lead
+    // trocou de etapa ou a conversa teve mensagem nova. Sem isso, o cron
+    // repetiria a ação a cada minuto até o corte de loop.
     const deVerificacao = daUnidade.filter(fluxo => fluxo.gatilho === 'lead_verificado')
     if (deVerificacao.length > 0) {
       const candidatos = await candidatosDaVerificacao(supabase, unitId, deVerificacao)
-      for (const lead of candidatos) {
-        await despachar(supabase, unitId, lead, 'lead_verificado', resumo)
+      const marcos = await marcosDosLeads(supabase, candidatos)
+      for (const fluxo of deVerificacao) {
+        for (const lead of await aindaNaoAgiu(supabase, fluxo.id, marcos)) {
+          await executarParaLead(supabase, unitId, lead, fluxo, resumo)
+        }
       }
     }
   }
@@ -105,18 +129,67 @@ async function handler(req: NextRequest) {
   return NextResponse.json(resumo)
 }
 
-async function despachar(
-  supabase: Admin,
-  unitId: string,
-  leadId: string,
-  gatilho: TriggerAutomacao,
-  resumo: { fluxos_executados: number; leads_processados: string[] },
-): Promise<void> {
-  const resultado = await despacharEvento(supabase, { gatilho, unit_id: unitId, lead_id: leadId })
-  if (resultado.fluxos.length === 0) return
+/** Em lotes, para a lista de ids caber na URL do PostgREST. */
+function emLotes<T>(lista: T[], tamanho = 150): T[][] {
+  const lotes: T[][] = []
+  for (let i = 0; i < lista.length; i += tamanho) lotes.push(lista.slice(i, i + tamanho))
+  return lotes
+}
 
-  resumo.fluxos_executados += resultado.fluxos.length
-  if (!resumo.leads_processados.includes(leadId)) resumo.leads_processados.push(leadId)
+/**
+ * Desde quando conta a ocorrência de cada lead: a última vez que ele mudou de
+ * etapa ou que a conversa dele teve mensagem. Uma execução do fluxo depois
+ * desse marco quer dizer que o fluxo já agiu nesta ocorrência.
+ */
+async function marcosDosLeads(supabase: Admin, leadIds: string[]): Promise<Map<string, string>> {
+  const marcos = new Map<string, string>()
+  const maisRecente = (lead: string, quando: string | null | undefined) => {
+    if (!quando) return
+    const atual = marcos.get(lead)
+    if (!atual || new Date(quando) > new Date(atual)) marcos.set(lead, quando)
+  }
+
+  for (const lote of emLotes(leadIds)) {
+    const [{ data: leads }, { data: conversas }] = await Promise.all([
+      supabase.from('leads').select('id, stage_changed_at, created_at').in('id', lote),
+      supabase.from('wa_conversations').select('lead_id, last_message_at').in('lead_id', lote),
+    ])
+    for (const lead of leads ?? []) {
+      maisRecente(lead.id as string, lead.created_at as string)
+      maisRecente(lead.id as string, lead.stage_changed_at as string | null)
+    }
+    for (const conversa of conversas ?? []) {
+      maisRecente(conversa.lead_id as string, conversa.last_message_at as string | null)
+    }
+  }
+  return marcos
+}
+
+/**
+ * Os leads em que este fluxo ainda não agiu desde o marco de cada um, até
+ * LIMITE_POR_FLUXO. Uma consulta por lote, não uma por lead.
+ */
+async function aindaNaoAgiu(supabase: Admin, fluxoId: string, marcos: Map<string, string>): Promise<string[]> {
+  const leads = [...marcos.keys()]
+  if (leads.length === 0) return []
+  const menorMarco = [...marcos.values()].reduce((a, b) => (new Date(a) < new Date(b) ? a : b))
+
+  const jaAgiu = new Set<string>()
+  for (const lote of emLotes(leads)) {
+    const { data } = await supabase
+      .from('automacao_execucoes')
+      .select('lead_id, iniciado_em')
+      .eq('fluxo_id', fluxoId)
+      .in('lead_id', lote)
+      .in('resultado', JA_AGIU)
+      .gte('iniciado_em', menorMarco)
+    for (const execucao of data ?? []) {
+      const lead = execucao.lead_id as string
+      if (new Date(execucao.iniciado_em as string) >= new Date(marcos.get(lead) ?? 0)) jaAgiu.add(lead)
+    }
+  }
+
+  return leads.filter(lead => !jaAgiu.has(lead)).slice(0, LIMITE_POR_FLUXO)
 }
 
 /** Roda um fluxo para um lead (usado quando o cron decide quem é o alvo). */
@@ -128,7 +201,8 @@ async function executarParaLead(
   resumo: { fluxos_executados: number; leads_processados: string[] },
 ): Promise<void> {
   const contexto = await montarContexto(supabase, unitId, leadId)
-  const resultado = await executarFluxo(supabase, fluxo, contexto, fluxo.gatilho)
+  const resultado = await executarFluxo(supabase, fluxo, contexto, fluxo.gatilho, { semRastroSeNaoPassar: true })
+  if (!resultado.ok && (resultado.motivo === 'condicoes_nao_satisfeitas' || resultado.motivo === 'arquivado')) return
 
   resumo.fluxos_executados++
   if (!resumo.leads_processados.includes(leadId)) resumo.leads_processados.push(leadId)
@@ -311,6 +385,18 @@ async function retomarAguardamentos(
       .maybeSingle()
     if (!fluxo) continue
 
+    // Toma a espera para si: duas rodadas do cron (uma demorou mais de um
+    // minuto) nunca retomam a mesma linha. Quem não conseguiu mudar
+    // 'aguardando' para 'executando' deixa para a outra.
+    const { data: tomada } = await supabase
+      .from('automacao_execucoes')
+      .update({ resultado: 'executando' })
+      .eq('id', execucao.id)
+      .eq('resultado', 'aguardando')
+      .select('id')
+      .maybeSingle()
+    if (!tomada) continue
+
     // Onde o fluxo parou: a próxima ação e o que já tinha rodado.
     const contextoDaEspera = (execucao.contexto ?? {}) as {
       proxima_acao?: number
@@ -340,6 +426,15 @@ async function retomarAguardamentos(
 
     if (!resultado.ok) {
       console.error('[automacao-v2] retomada falhou:', execucao.id, resultado.motivo)
+      // O motor saiu antes de tocar a linha: devolve a espera (trava de outro
+      // worker) ou fecha (corte de loop), para ela não ficar 'executando'.
+      if (resultado.motivo === 'trava_ativa') {
+        await supabase.from('automacao_execucoes').update({ resultado: 'aguardando' }).eq('id', execucao.id).eq('resultado', 'executando')
+      } else if (resultado.motivo === 'loop_detectado' || resultado.motivo === 'profundidade_maxima') {
+        await supabase.from('automacao_execucoes')
+          .update({ resultado: 'falhou', erro: resultado.motivo, finalizado_em: new Date().toISOString() })
+          .eq('id', execucao.id).eq('resultado', 'executando')
+      }
     }
   }
 

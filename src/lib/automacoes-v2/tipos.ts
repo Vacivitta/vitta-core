@@ -107,10 +107,22 @@ export const ACAO_LABELS: Record<TipoAcaoAutomacao, string> = {
  * o valor do negócio: o negociado, senão o da proposta, senão a soma dos
  * orçamentos ativos (a mesma ordem do funil e do dashboard).
  */
+/**
+ * Quem causou o evento. 'usuario' e 'sistema' são a origem (alguém clicou, o
+ * paciente escreveu, o cron rodou); 'fluxo' e 'agente' são consequência de uma
+ * automação. Um evento causado por um agente de IA nunca chega ao paciente: na
+ * cascata dele, enviar_modelo e executar_fluxo não rodam. 'agente_aprovado' é a
+ * ação que o agente sugeriu e uma pessoa aprovou: ela roda, mas o que ela
+ * causar volta a ser 'agente'.
+ */
+export type OrigemEvento = 'usuario' | 'sistema' | 'fluxo' | 'agente' | 'agente_aprovado'
+
 export interface ContextoExecucao {
   unit_id: string
   lead_id: string
   conversation_id?: string | null
+  /** Quem causou o evento (padrão: 'sistema') */
+  origem?: OrigemEvento
   lead?: {
     id: string
     nome: string | null

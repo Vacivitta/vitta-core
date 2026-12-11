@@ -11,6 +11,7 @@ import {
   type ResultadoAutomacao,
 } from '@/lib/automacoes/execucao'
 import { moverLeadDeEtapa } from '@/lib/automacoes/mover-etapa'
+import { motorAntigoAtivo } from '@/lib/feature-flags'
 
 const META_API_URL = 'https://graph.facebook.com/v20.0'
 
@@ -45,6 +46,8 @@ export async function runWaAutomation(
   conversationId: string,
 ): Promise<void> {
   try {
+    // Unidade no motor V2: os fluxos dela tratam o evento (despacho.ts)
+    if (!await motorAntigoAtivo(supabase, unitId)) return
     await executarAutomacoes(supabase, trigger, unitId, conversationId)
   } catch (e) {
     console.error(`[wa-automation] erro inesperado trigger=${trigger} conversa=${conversationId}:`, resumoErro(e))

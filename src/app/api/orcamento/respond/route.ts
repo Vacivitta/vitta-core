@@ -6,6 +6,7 @@ import { enviarModeloParaConversa } from '@/lib/automacoes/enviar-modelo'
 import { registrarExecucao, type ResultadoAutomacao } from '@/lib/automacoes/execucao'
 import { despacharEvento } from '@/lib/automacoes-v2'
 import { enviarEventoMeta } from '@/lib/meta/conversoes'
+import { motorAntigoAtivo } from '@/lib/feature-flags'
 
 // POST /api/orcamento/respond
 // Body: { quote_id: string, status: AutomationTrigger, motivo?: string }
@@ -94,13 +95,17 @@ export async function POST(req: NextRequest) {
   // ── 3. Executar automação de funil via função SECURITY DEFINER ────────────
   const leadId = quote.lead_id
   if (leadId) {
-    const { error: autoErr } = await supabase.rpc('execute_quote_automation', {
-      p_unit_id:      quote.unit_id,
-      p_lead_id:      leadId,
-      p_quote_status: status,
-      p_motivo:       motivo ?? null,
-    })
-    if (autoErr) console.error('[orcamento/respond] execute_quote_automation:', autoErr.message)
+    // Um motor por unidade: no V2, os fluxos de orcamento_<status> tratam o evento
+    const motorAntigo = await motorAntigoAtivo(supabase, quote.unit_id)
+    if (motorAntigo) {
+      const { error: autoErr } = await supabase.rpc('execute_quote_automation', {
+        p_unit_id:      quote.unit_id,
+        p_lead_id:      leadId,
+        p_quote_status: status,
+        p_motivo:       motivo ?? null,
+      })
+      if (autoErr) console.error('[orcamento/respond] execute_quote_automation:', autoErr.message)
+    }
 
     // ── 3b. Dispatch v2: quote_<status> ─────────────────────────────────────
     try {
@@ -115,7 +120,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Copiar o link de novo repete 'enviado': o modelo só vai na primeira vez.
-    if (status === 'criado' || quote.status !== status) {
+    if (motorAntigo && (status === 'criado' || quote.status !== status)) {
       await enviarModeloDaRegra(supabase, quote.unit_id, leadId, status)
     }
 

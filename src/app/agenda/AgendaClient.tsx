@@ -11,7 +11,7 @@ import { ptBR } from 'date-fns/locale'
 import type { LeadTask, Profile } from '@/types/database'
 import { displayName } from '@/types/database'
 import { createClient } from '@/lib/supabase/client'
-import { despacharEvento } from '@/lib/automacoes-v2'
+import { avisarEvento } from '@/lib/automacoes-v2/evento-do-navegador'
 import DateTimePicker from '@/components/ui/DateTimePicker'
 import { useProfile } from '@/hooks/useProfile'
 import Drawer from '@/components/ui/Drawer'
@@ -661,19 +661,13 @@ function TaskDetailModal({
     await supabase.from('lead_tasks').update({ concluida: novaConcluida }).eq('id', task.id)
     onUpdated()
 
-    // ── Dispatch v2: tarefa_concluida / tarefa_reaberta ───────────────────────
-    const unitId = (task as { unit_id?: string | null }).unit_id
-    if (task.lead_id && unitId) {
-      try {
-        await despacharEvento(supabase, {
-          gatilho: novaConcluida ? 'tarefa_concluida' : 'tarefa_reaberta',
-          lead_id: task.lead_id,
-          unit_id: unitId,
-          dados_extras: { task_id: task.id, titulo: task.titulo },
-        })
-      } catch (e) {
-        console.error('[AgendaClient] despacharEvento falhou:', e instanceof Error ? e.message : String(e))
-      }
+    // Motor V2: o servidor roda os fluxos (a unidade vem do lead)
+    if (task.lead_id) {
+      void avisarEvento({
+        gatilho: novaConcluida ? 'tarefa_concluida' : 'tarefa_reaberta',
+        lead_id: task.lead_id,
+        dados_extras: { task_id: task.id, titulo: task.titulo },
+      })
     }
   }
 
@@ -1000,18 +994,13 @@ function NewTaskModal({
       concluida:      false,
     }).select('id, lead_id').single()
 
-    // ── Dispatch v2: tarefa_criada ─────────────────────────────────────────────
-    if (!error && created?.lead_id && currentUser.unit_id) {
-      try {
-        await despacharEvento(supabase, {
-          gatilho: 'tarefa_criada',
-          lead_id: created.lead_id,
-          unit_id: currentUser.unit_id,
-          dados_extras: { task_id: created.id, titulo: form.titulo },
-        })
-      } catch (e) {
-        console.error('[AgendaClient] despacharEvento falhou:', e instanceof Error ? e.message : String(e))
-      }
+    // Motor V2: o servidor roda os fluxos (a unidade vem do lead, não do usuário)
+    if (!error && created?.lead_id) {
+      void avisarEvento({
+        gatilho: 'tarefa_criada',
+        lead_id: created.lead_id,
+        dados_extras: { task_id: created.id, titulo: form.titulo },
+      })
     }
 
     setSaving(false)

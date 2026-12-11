@@ -37,7 +37,16 @@ const contexto = {
 }
 
 function sem(seed = {}) {
-  return criarSupabaseFalso({ leads: [{ id: LEAD, responsavel_id: null }], ...seed })
+  return criarSupabaseFalso({
+    leads: [{ id: LEAD, responsavel_id: null }],
+    // user-1 e user-2 são da unidade; user-fora é de outra
+    user_units: [
+      { id: 'uu-1', user_id: 'user-1', unit_id: UNIT },
+      { id: 'uu-2', user_id: 'user-2', unit_id: UNIT },
+      { id: 'uu-3', user_id: 'user-fora', unit_id: 'unit-2' },
+    ],
+    ...seed,
+  })
 }
 
 test('engine: gatilho diferente do evento — pula e deixa rastro', async () => {
@@ -321,4 +330,68 @@ test('engine: fluxo paralelo não trava', async () => {
   assert.strictEqual(primeiro.ok, true)
   assert.strictEqual(segundo.ok, true)
   assert.strictEqual(supabase._dados.automacao_locks.size, 0, 'não gravou trava')
+})
+
+test('ações: atribuir a um usuário de outra unidade falha e não mexe no lead', async () => {
+  const supabase = sem()
+
+  const resultado = await executarFluxo(
+    supabase,
+    fluxo({ acoes: [{ tipo: 'atribuir', params: { usuario_id: 'user-fora' } }] }),
+    contexto,
+    'mensagem_recebida',
+  )
+
+  assert.strictEqual(resultado.ok, false)
+  assert.strictEqual(supabase._dados.leads[0].responsavel_id, null)
+  assert.strictEqual(supabase._dados.automacao_execucoes[0].resultado, 'falhou')
+})
+
+test('ações: evento causado por agente não envia modelo nem abre outro fluxo', async () => {
+  const supabase = sem()
+
+  const resultado = await executarFluxo(
+    supabase,
+    fluxo({ acoes: [
+      { tipo: 'enviar_modelo', params: { template_id: 'modelo-1' } },
+      { tipo: 'executar_fluxo', params: { fluxo_id: 'fluxo-2' } },
+      { tipo: 'atribuir', params: { usuario_id: 'user-1' } },
+    ] }),
+    { ...contexto, origem: 'agente' },
+    'mensagem_recebida',
+  )
+
+  assert.strictEqual(resultado.ok, true)
+  assert.deepStrictEqual(resultado.acoes_executadas, ['atribuir'])
+  assert.strictEqual(supabase._dados.automacao_execucoes[0].contexto.pulados.length, 2)
+})
+
+test('ações: marcar perdido (só texto) não mexe em negócio ganho', async () => {
+  const supabase = sem({ leads: [{ id: LEAD, status: 'ganho', funnel_id: 'funil-1', stage_id: 'etapa-1' }] })
+
+  const resultado = await executarFluxo(
+    supabase,
+    fluxo({ acoes: [{ tipo: 'marcar_perdido', params: { motivo: 'sem retorno' } }] }),
+    contexto,
+    'mensagem_recebida',
+  )
+
+  assert.strictEqual(resultado.ok, true)
+  assert.strictEqual(supabase._dados.leads[0].status, 'ganho')
+})
+
+test('engine: no cron, condição que não passa sai sem gravar rastro', async () => {
+  const supabase = sem()
+
+  const resultado = await executarFluxo(
+    supabase,
+    fluxo({ condicoes: [{ tipo: 'etapa_eq', valor: 'outra-etapa' }], acoes: [{ tipo: 'atribuir', params: { usuario_id: 'user-1' } }] }),
+    contexto,
+    'mensagem_recebida',
+    { semRastroSeNaoPassar: true },
+  )
+
+  assert.strictEqual(resultado.ok, false)
+  assert.strictEqual(resultado.motivo, 'condicoes_nao_satisfeitas')
+  assert.strictEqual(supabase._dados.automacao_execucoes.length, 0)
 })

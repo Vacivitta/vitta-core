@@ -1,6 +1,6 @@
 import { createClient } from './supabase/client'
 import { etapaAoGanhar, etapaAoPerder, etapaAoReabrir } from './status-lead'
-import { despacharEvento } from '@/lib/automacoes-v2'
+import { avisarEvento } from './automacoes-v2/evento-do-navegador'
 import type { Lead, LeadGravavel, LeadKanban, FunnelStage, FunnelWithStages, MotivoPerda } from '@/types/database'
 
 // ---- Funis ----------------------------------------------------------------
@@ -54,19 +54,12 @@ export async function createLead(
     .single()
   if (error) throw error
 
-  // ── Dispatch v2: lead_criado ───────────────────────────────────────────────
-  if (data?.id && data?.unit_id) {
-    try {
-      await despacharEvento(supabase, {
-        gatilho: 'lead_criado',
-        lead_id: data.id,
-        unit_id: data.unit_id,
-        dados_extras: { funnel_id: data.funnel_id ?? null, stage_id: data.stage_id ?? null },
-      })
-    } catch (e) {
-      console.error('[createLead] despacharEvento falhou:', e instanceof Error ? e.message : String(e))
-    }
-  }
+  // Motor V2: o servidor roda os fluxos (POST /api/automacoes-v2/eventos)
+  void avisarEvento({
+    gatilho: 'lead_criado',
+    lead_id: data.id,
+    dados_extras: { funnel_id: data.funnel_id ?? null, stage_id: data.stage_id ?? null },
+  })
 
   return data
 }
@@ -141,15 +134,8 @@ export async function marcarGanho(id: string): Promise<string | null> {
 
   if (destino) await registrarMudancaDeEtapa(id, stage_id, destino, 'ganho', 'marcarGanho')
 
-  // ── Dispatch v2: lead_ganho ────────────────────────────────────────────────
-  try {
-    const { data: lRow } = await supabase.from('leads').select('unit_id').eq('id', id).maybeSingle()
-    if (lRow?.unit_id) {
-      await despacharEvento(supabase, { gatilho: 'lead_ganho', lead_id: id, unit_id: lRow.unit_id })
-    }
-  } catch (e) {
-    console.error('[marcarGanho] despacharEvento falhou:', e instanceof Error ? e.message : String(e))
-  }
+  // Motor V2: o servidor roda os fluxos (POST /api/automacoes-v2/eventos)
+  void avisarEvento({ gatilho: 'lead_ganho', lead_id: id })
 
   return destino
 }
@@ -182,15 +168,8 @@ export async function marcarPerdido(
 
   if (destino) await registrarMudancaDeEtapa(id, stage_id, destino, 'perdido', 'marcarPerdido')
 
-  // ── Dispatch v2: lead_perdido ──────────────────────────────────────────────
-  try {
-    const { data: lRow } = await supabase.from('leads').select('unit_id').eq('id', id).maybeSingle()
-    if (lRow?.unit_id) {
-      await despacharEvento(supabase, { gatilho: 'lead_perdido', lead_id: id, unit_id: lRow.unit_id })
-    }
-  } catch (e) {
-    console.error('[marcarPerdido] despacharEvento falhou:', e instanceof Error ? e.message : String(e))
-  }
+  // Motor V2: o servidor roda os fluxos (POST /api/automacoes-v2/eventos)
+  void avisarEvento({ gatilho: 'lead_perdido', lead_id: id })
 }
 
 /**
@@ -227,20 +206,12 @@ export async function reabrir(id: string): Promise<void> {
     if (rpcErr) console.error('[reabrir] record_stage_history falhou:', rpcErr)
   }
 
-  // ── Dispatch v2: lead_reaberto ─────────────────────────────────────────────
-  try {
-    const { data: lRow } = await supabase.from('leads').select('unit_id').eq('id', id).maybeSingle()
-    if (lRow?.unit_id) {
-      await despacharEvento(supabase, {
-        gatilho: 'lead_reaberto',
-        lead_id: id,
-        unit_id: lRow.unit_id,
-        dados_extras: destino ? { de_stage_id: lead.stage_id, para_stage_id: destino } : {},
-      })
-    }
-  } catch (e) {
-    console.error('[reabrir] despacharEvento falhou:', e instanceof Error ? e.message : String(e))
-  }
+  // Motor V2: o servidor roda os fluxos (POST /api/automacoes-v2/eventos)
+  void avisarEvento({
+    gatilho: 'lead_reaberto',
+    lead_id: id,
+    dados_extras: destino ? { de_stage_id: lead.stage_id, para_stage_id: destino } : {},
+  })
 }
 
 /** Motivos de perda do funil, na ordem configurada. */
@@ -265,9 +236,6 @@ export async function moveLeadStage(
     fromStageId = cur?.stage_id ?? undefined
   }
 
-  // Busca unit_id antes do update (necessário para dispatch do motor v2)
-  const { data: leadRow } = await supabase.from('leads').select('unit_id').eq('id', id).maybeSingle()
-
   const { error } = await supabase
     .from('leads')
     .update({ stage_id, ordem })
@@ -286,19 +254,12 @@ export async function moveLeadStage(
   })
   if (rpcErr) console.error('[moveLeadStage] record_stage_history falhou:', rpcErr)
 
-  // ── Dispatch v2: etapa_movida ─────────────────────────────────────────────
-  if (leadRow?.unit_id) {
-    try {
-      await despacharEvento(supabase, {
-        gatilho: 'etapa_movida',
-        lead_id: id,
-        unit_id: leadRow.unit_id,
-        dados_extras: { de_stage_id: fromStageId, para_stage_id: stage_id, movido_via: movido_via ?? 'manual' },
-      })
-    } catch (e) {
-      console.error('[moveLeadStage] despacharEvento falhou:', e instanceof Error ? e.message : String(e))
-    }
-  }
+  // Motor V2: o servidor roda os fluxos (POST /api/automacoes-v2/eventos)
+  void avisarEvento({
+    gatilho: 'etapa_movida',
+    lead_id: id,
+    dados_extras: { de_stage_id: fromStageId, para_stage_id: stage_id, movido_via: movido_via ?? 'manual' },
+  })
 }
 
 export async function reorderLeads(updates: { id: string; ordem: number }[]): Promise<void> {
@@ -321,27 +282,13 @@ export async function reorderLeads(updates: { id: string; ordem: number }[]): Pr
 export async function arquivar(id: string, texto: string): Promise<void> {
   const supabase = createClient()
 
-  // Busca dados antes para o dispatch v2
-  const { data: leadRow } = await supabase.from('leads').select('unit_id').eq('id', id).maybeSingle()
-
   const { error } = await supabase.from('leads')
     .update({ arquivado_em: new Date().toISOString(), arquivado_motivo: texto })
     .eq('id', id)
   if (error) throw error
 
-  // ── Dispatch v2: lead_arquivado ────────────────────────────────────────────
-  if (leadRow?.unit_id) {
-    try {
-      await despacharEvento(supabase, {
-        gatilho: 'lead_arquivado',
-        lead_id: id,
-        unit_id: leadRow.unit_id,
-        dados_extras: { arquivado_motivo: texto },
-      })
-    } catch (e) {
-      console.error('[arquivar] despacharEvento falhou:', e instanceof Error ? e.message : String(e))
-    }
-  }
+  // Motor V2: o servidor roda os fluxos (POST /api/automacoes-v2/eventos)
+  void avisarEvento({ gatilho: 'lead_arquivado', lead_id: id, dados_extras: { arquivado_motivo: texto } })
 }
 
 /** Grava o valor negociado do negócio (lead_negotiation), sem mexer na proposta nem no modelo. */
@@ -381,24 +328,11 @@ export async function marcarCompareceu(id: string, compareceu: boolean): Promise
 export async function desarquivar(id: string): Promise<void> {
   const supabase = createClient()
 
-  // Busca dados antes para o dispatch v2
-  const { data: leadRow } = await supabase.from('leads').select('unit_id').eq('id', id).maybeSingle()
-
   const { error } = await supabase.from('leads').update({ arquivado_em: null }).eq('id', id)
   if (error) throw error
 
-  // ── Dispatch v2: lead_desarquivado ─────────────────────────────────────────
-  if (leadRow?.unit_id) {
-    try {
-      await despacharEvento(supabase, {
-        gatilho: 'lead_desarquivado',
-        lead_id: id,
-        unit_id: leadRow.unit_id,
-      })
-    } catch (e) {
-      console.error('[desarquivar] despacharEvento falhou:', e instanceof Error ? e.message : String(e))
-    }
-  }
+  // Motor V2: o servidor roda os fluxos (POST /api/automacoes-v2/eventos)
+  void avisarEvento({ gatilho: 'lead_desarquivado', lead_id: id })
 }
 
 /** Leads arquivados (painel Arquivados do funil), mais recentes primeiro. */
