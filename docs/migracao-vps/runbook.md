@@ -137,7 +137,7 @@ Resolvidas: `WHATSAPP_APP_ID`/`WHATSAPP_APP_SECRET` no Coolify (validados na Met
 - **Cada migração nova** (090 em diante): aplicar com `--single-transaction`, registrar a versão **como `supabase_admin`** (`INSERT ... (version, name) VALUES ('0NN', '<nome>') ON CONFLICT DO NOTHING`) e rodar `notify pgrst, 'reload schema'`. No Postgres 15.8 da produção, `postgres` não é superusuário e não grava no registro, de propósito (só lê, por ser membro de `pg_read_all_data`).
 - **Nunca usar a CLI do Supabase contra a produção** (`db push`, `migration repair`, `db reset`): ela tentaria aplicar 001–089.
 - **Papel:** migração com GRANT/REVOKE ou que substitui função `SECURITY DEFINER` roda como `supabase_admin`. Como `postgres`, o REVOKE não tem efeito e só gera aviso.
-- **Depois de qualquer restauração do backup (OBRIGATÓRIO): ordem pós-restore.** O restore recria as funções com o privilégio padrão (EXECUTE para `authenticated`; `anon` fechado pela 091) e sem os REVOKE das migrações; o teste de restauração de 29/10 mostrou isso nas 12 funções restritas da 118. Reaplicar, como `supabase_admin`, cada uma com `--single-transaction` (registrar versão não precisa: já estão no registro), **nesta ordem exata: 113, 115, 121, 123, 124, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 137, 138, 141, 143, 144, 145, 146, 148, 149, 150, 151, 152, 153, 154, 156, 157, 159, 164, 167, 168, 118** — a mesma do CLAUDE.md, e o `tests/db/run.sh` simula o restore, aplica essa ordem e confere que privilégios e definições de toda função e view do `public` voltam ao estado de antes. Por quê:
+- **Depois de qualquer restauração do backup (OBRIGATÓRIO): ordem pós-restore.** O restore recria as funções com o privilégio padrão (EXECUTE para `authenticated`; `anon` fechado pela 091) e sem os REVOKE das migrações; o teste de restauração de 29/10 mostrou isso nas 12 funções restritas da 118. Reaplicar, como `supabase_admin`, cada uma com `--single-transaction` (registrar versão não precisa: já estão no registro), **nesta ordem exata: 113, 115, 121, 123, 124, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 137, 138, 141, 143, 144, 145, 146, 148, 149, 150, 151, 152, 153, 154, 156, 157, 159, 164, 167, 168, 169, 118** — a mesma do CLAUDE.md, e o `tests/db/run.sh` simula o restore, aplica essa ordem e confere que privilégios e definições de toda função e view do `public` voltam ao estado de antes. Por quê:
   - **118 por último**: a guarda dela aborta se alguma `SECURITY DEFINER` estiver aberta para `authenticated` fora da lista dela, e depois do restore estão abertas as de 121–133 (`mesclar_leads`, `registrar_erro_app`, funções de `lead_tags`, `lead_anexos` e de tags por tipo). A 090 não serve mais (a guarda dela é anterior à `is_gestor()`).
   - **113 e 115** fecham de novo as funções de trigger `fn_guard_lead_unit_change` e `fn_guard_unit_tipo`; **123** e **124** fecham `reservar_destinatarios_campanha` e `registrar_erro_app`.
   - **121 → 126 → 127 → 128 → 129**: cada uma recria `mesclar_leads` inteira a partir da anterior; a 129 tem de ser a última delas (parar antes traz uma versão que perde o status, recusa toda mesclagem ou perde os campos do lead removido).
@@ -735,6 +735,14 @@ tabela, então a trava é no trigger).
    `campo_valor_valido` e `leads_kanban`, que estão na lista da 129 e da 151.
 
 Reversão: ver o cabeçalho da `157_agendamento.sql`.
+
+## Campanhas V2.0: variáveis do app (passo manual, [H])
+- `META_TOKEN_CHAVE`: chave de 32 bytes em hexadecimal (64 caracteres) que cifra o token da Meta de cada campanha
+  (`src/lib/meta/token.ts`). Gerar uma por ambiente com `openssl rand -hex 32` e guardar no Coolify. Sem ela, a tela
+  de campanhas não grava token (503). **Trocar a chave invalida os tokens já gravados**: o gestor precisa salvar de novo.
+- `WEBHOOK_ENTRADA_SECRET`: segredo de `/api/webhooks/entrada` (entrada de leads de campanha), longo e aleatório.
+- A flag `META_CONVERSOES_ATIVA` (`unit_features`, por unidade) começa desligada e só liga depois do parecer LGPD:
+  com ela desligada nenhum evento vai para a fila da Meta.
 
 ## Motor de automação V2.0: migração 159 e job `automacoes-v2` (passo manual, [H])
 O motor novo (fluxos: gatilho → condições → ações) convive com o motor atual. Cada unidade liga o novo com a flag

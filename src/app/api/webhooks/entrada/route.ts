@@ -3,6 +3,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { processarUTM } from '@/lib/campanhas/utm'
 import { atribuirCampanha } from '@/lib/campanhas/atribuicao'
 import { enviarEventoMeta } from '@/lib/meta/conversoes'
+import { createHash, timingSafeEqual } from 'node:crypto'
 
 /**
  * POST /api/webhooks/entrada — porta de entrada de leads de campanha.
@@ -20,8 +21,21 @@ import { enviarEventoMeta } from '@/lib/meta/conversoes'
  *   fbclid?, gclid? (ou click_id?)
  *
  * Efeitos: cria o lead, atribui a campanha (utm → lead_campanhas/leads.campanha_id)
- * e enfileira o evento 'lead' da Meta Conversions API.
+ * e enfileira o evento 'lead' da Meta Conversions API (se a unidade ligou).
+ *
+ * O segredo é comparado em tempo constante. O funil e a etapa do body têm que
+ * ser da unidade (e a etapa do funil). Erros do banco não voltam ao chamador:
+ * ficam no log do servidor.
  */
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/** Compara em tempo constante (os hashes têm o mesmo tamanho). */
+function segredoConfere(recebido: string, esperado: string): boolean {
+  const a = createHash('sha256').update(recebido).digest()
+  const b = createHash('sha256').update(esperado).digest()
+  return timingSafeEqual(a, b)
+}
 
 const CAMPOS_UTM = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'fbclid', 'gclid'] as const
 
@@ -43,7 +57,7 @@ export async function POST(request: Request) {
   if (!segredo) {
     return NextResponse.json({ error: 'Integração de entrada não configurada' }, { status: 503 })
   }
-  if (request.headers.get('authorization') !== `Bearer ${segredo}`) {
+  if (!segredoConfere(request.headers.get('authorization') ?? '', `Bearer ${segredo}`)) {
     return NextResponse.json({ error: 'Não autorizado' }, { status: 401 })
   }
 
@@ -60,6 +74,7 @@ export async function POST(request: Request) {
   if (!unitId || !nome || !telefone) {
     return NextResponse.json({ error: 'unit_id, nome e telefone são obrigatórios' }, { status: 400 })
   }
+  if (!UUID.test(unitId)) return NextResponse.json({ error: 'unit_id inválido' }, { status: 400 })
 
   const supabase = createAdminClient()
 
@@ -67,9 +82,25 @@ export async function POST(request: Request) {
     .from('units').select('id').eq('id', unitId).eq('ativo', true).maybeSingle()
   if (!unidade) return NextResponse.json({ error: 'Unidade não encontrada' }, { status: 404 })
 
-  // Funil/etapa: os do body ou o primeiro funil de negócio ativo da unidade
-  let funnelId = body.funnel_id?.trim() || null
-  let stageId  = body.stage_id?.trim() || null
+  // Funil/etapa: os do body (conferidos contra a unidade) ou o primeiro funil
+  // de negócio ativo da unidade
+  let funnelId = typeof body.funnel_id === 'string' ? body.funnel_id.trim() || null : null
+  let stageId  = typeof body.stage_id === 'string' ? body.stage_id.trim() || null : null
+  if (funnelId) {
+    const { data: funil } = UUID.test(funnelId)
+      ? await supabase.from('funnels').select('id').eq('id', funnelId).eq('unit_id', unitId).eq('ativo', true).maybeSingle()
+      : { data: null }
+    if (!funil) return NextResponse.json({ error: 'funnel_id não é um funil ativo desta unidade' }, { status: 400 })
+  }
+  if (stageId) {
+    let etapa = UUID.test(stageId)
+      ? supabase.from('funnel_stages').select('id, funnel_id').eq('id', stageId).eq('unit_id', unitId)
+      : null
+    if (etapa && funnelId) etapa = etapa.eq('funnel_id', funnelId)
+    const { data } = etapa ? await etapa.maybeSingle<{ id: string; funnel_id: string }>() : { data: null }
+    if (!data) return NextResponse.json({ error: 'stage_id não é uma etapa desta unidade (e do funil)' }, { status: 400 })
+    funnelId = funnelId ?? data.funnel_id
+  }
   if (!funnelId || !stageId) {
     const { data: funil } = await supabase
       .from('funnels').select('id').eq('unit_id', unitId).eq('objeto', 'negocio').eq('ativo', true)
@@ -102,7 +133,11 @@ export async function POST(request: Request) {
     .single()
 
   if (leadErr || !lead) {
-    return NextResponse.json({ error: leadErr?.message ?? 'falha ao criar o lead' }, { status: 400 })
+    console.error('[webhooks/entrada] falha ao criar o lead:', leadErr?.code, leadErr?.message)
+    // 23505: o contato já existe na unidade (telefone único por unidade)
+    return leadErr?.code === '23505'
+      ? NextResponse.json({ error: 'Já existe um contato com este telefone na unidade' }, { status: 409 })
+      : NextResponse.json({ error: 'Não foi possível criar o lead' }, { status: 400 })
   }
 
   const params = new URLSearchParams()
@@ -123,13 +158,12 @@ export async function POST(request: Request) {
     params.get('gclid') ?? undefined,
   )
 
+  // O fbclid já foi gravado em lead_campanhas; o evento lê de lá
   await enviarEventoMeta({
     unidadeId:  unitId,
     evento:     'lead',
     leadId:     lead.id,
     campanhaId: campanha_id ?? undefined,
-    fbclid:     params.get('fbclid') ?? undefined,
-    clickId:    params.get('gclid') ?? undefined,
   })
 
   return NextResponse.json({ ok: true, lead_id: lead.id, campanha_id, origem })

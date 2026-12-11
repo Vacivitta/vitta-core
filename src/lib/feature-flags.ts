@@ -23,6 +23,11 @@ const FLAGS: Record<string, FeatureFlag> = {
     padrao: false,
     por_unidade: true,
   },
+  META_CONVERSOES_ATIVA: {
+    descricao: 'Enviar eventos de campanha para a Meta Conversions API (ligar só depois do parecer LGPD)',
+    padrao: false,
+    por_unidade: true,
+  },
   IA_ATIVA: {
     descricao: 'Agentes de IA ativos (monitor e assistente)',
     padrao: false,

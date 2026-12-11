@@ -1,12 +1,17 @@
 /**
- * Meta Conversions API — envia eventos de conversão para o Meta (Facebook)
- * via fila com retry e backoff exponencial.
+ * Meta Conversions API — fila com retry e backoff.
  *
- * Fluxo:
- *   1. enviarEventoMeta → insere na fila meta_eventos_fila
- *   2. processarFilaMeta → processa lotes de 10, com backoff em falhas
+ *   1. enviarEventoMeta → monta o evento (só hashes) e põe na meta_eventos_fila
+ *   2. processarFilaMeta (cron) → envia em lotes, com backoff nas falhas
+ *
+ * Nada sai para a Meta sem META_CONVERSOES_ATIVA ligada na unidade. A flag
+ * começa desligada e só liga depois do parecer LGPD (docs/v2-auditoria.md):
+ * com ela desligada nem a fila recebe o evento.
  */
-import { createClient } from '@supabase/supabase-js'
+import { createAdminClient } from '@/lib/supabase/admin'
+import { isFlagAtiva } from '@/lib/feature-flags'
+import { decifrarToken } from './token'
+import { IDADE_MAXIMA_MS, montarEventoMeta, type TipoEventoMeta } from './payload'
 
 const META_API = 'https://graph.facebook.com/v20.0'
 const LOTE = 10
@@ -14,24 +19,14 @@ const LOTE = 10
 // Backoff por número de tentativas (em minutos)
 const BACKOFF_MINUTOS = [5, 15, 60, 360, 1440] // 5m, 15m, 1h, 6h, 24h
 
-function adminClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY
-  if (!url || !key) throw new Error('[Meta] supabase não configurado')
-  return createClient(url, key)
-}
-
-// ── Interface pública ──────────────────────────────────────────────────────────
+type Admin = ReturnType<typeof createAdminClient>
 
 export interface EventoMeta {
-  unidadeId:  string
-  evento:     'lead' | 'orcamento_enviado' | 'orcamento_aceito' | 'orcamento_recusado'
-  leadId:     string
+  unidadeId:   string
+  evento:      TipoEventoMeta | 'orcamento_recusado'
+  leadId:      string
   campanhaId?: string
-  valor?:     number
-  moeda?:     string
-  fbclid?:    string
-  clickId?:   string
+  valor?:      number
 }
 
 export interface ProcessamentoResultado {
@@ -39,16 +34,50 @@ export interface ProcessamentoResultado {
   falhas:      number
 }
 
+interface LinhaDaFila {
+  id: string
+  campanha_id: string | null
+  payload: Record<string, unknown>
+  tentativas: number
+  max_tentativas: number
+  criado_em: string
+}
+
 // ── Enfileirar evento ──────────────────────────────────────────────────────────
 
 export async function enviarEventoMeta(evento: EventoMeta): Promise<void> {
-  const supabase = adminClient()
+  // Recusa não tem evento padrão na Meta: não envia
+  if (evento.evento === 'orcamento_recusado') return
+  if (!evento.campanhaId) return
+
+  const supabase = createAdminClient()
+  if (!await isFlagAtiva('META_CONVERSOES_ATIVA', supabase, evento.unidadeId)) return
+
+  const [{ data: lead }, { data: clique }] = await Promise.all([
+    supabase.from('leads').select('email, telefone').eq('id', evento.leadId).eq('unit_id', evento.unidadeId)
+      .maybeSingle<{ email: string | null; telefone: string | null }>(),
+    supabase.from('lead_campanhas').select('fbclid, data_primeiro_contato').eq('lead_id', evento.leadId)
+      .not('fbclid', 'is', null).order('data_primeiro_contato', { ascending: true }).limit(1)
+      .maybeSingle<{ fbclid: string | null; data_primeiro_contato: string | null }>(),
+  ])
+  if (!lead) return
+
+  const payload = montarEventoMeta({
+    tipo: evento.evento,
+    leadId: evento.leadId,
+    email: lead.email,
+    telefone: lead.telefone,
+    fbclid: clique?.fbclid ?? null,
+    cliqueEm: clique?.data_primeiro_contato ? new Date(clique.data_primeiro_contato) : null,
+    valor: evento.valor ?? null,
+    quando: new Date(),
+  })
 
   const { error } = await supabase.from('meta_eventos_fila').insert({
     unit_id:     evento.unidadeId,
     evento_tipo: evento.evento,
-    campanha_id: evento.campanhaId ?? null,
-    payload:     montarPayload(evento),
+    campanha_id: evento.campanhaId,
+    payload,
     tentativas:  0,
     max_tentativas: 5,
     proxima_tentativa: new Date().toISOString(),
@@ -62,9 +91,8 @@ export async function enviarEventoMeta(evento: EventoMeta): Promise<void> {
 // ── Processar fila (chamado pelo cron) ─────────────────────────────────────────
 
 export async function processarFilaMeta(): Promise<ProcessamentoResultado> {
-  const supabase = adminClient()
+  const supabase = createAdminClient()
 
-  // Marca eventos órfãos (expirados) antes de processar
   try {
     await supabase.rpc('marcar_meta_eventos_expirados')
   } catch {
@@ -73,7 +101,7 @@ export async function processarFilaMeta(): Promise<ProcessamentoResultado> {
 
   const { data: eventosBrutos, error } = await supabase
     .from('meta_eventos_fila')
-    .select('*')
+    .select('id, campanha_id, payload, tentativas, max_tentativas, criado_em')
     .lte('proxima_tentativa', new Date().toISOString())
     .order('proxima_tentativa')
     .limit(LOTE)
@@ -83,49 +111,51 @@ export async function processarFilaMeta(): Promise<ProcessamentoResultado> {
     return { processados: 0, falhas: 0 }
   }
 
-  // Comparação entre colunas não existe no filtro do Postgrest
-  const eventos = (eventosBrutos ?? []).filter(e => e.tentativas < e.max_tentativas)
-
-  if (eventos.length === 0) {
-    return { processados: 0, falhas: 0 }
-  }
-
+  // Comparação entre colunas não existe no filtro do PostgREST
+  const eventos = ((eventosBrutos ?? []) as LinhaDaFila[]).filter(e => e.tentativas < e.max_tentativas)
   let processados = 0
   let falhas = 0
 
   for (const evt of eventos) {
     try {
-      // Busca a campanha para obter pixel_id + access_token
-      const { data: campanha } = await supabase
-        .from('campanhas')
-        .select('pixel_id, access_token_meta')
-        .eq('id', evt.campanha_id ?? '00000000-0000-0000-0000-000000000000')
-        .maybeSingle()
-
-      // Se não tem campanha/pixel, apenas marca como processado (não bloqueia)
-      if (!campanha?.pixel_id || !campanha?.access_token_meta) {
+      // Evento no formato antigo (sem event_name) ou velho demais: a Meta
+      // recusaria; sai da fila.
+      if (!evt.payload?.event_name || Date.now() - new Date(evt.criado_em).getTime() > IDADE_MAXIMA_MS) {
         await supabase.from('meta_eventos_fila').delete().eq('id', evt.id)
         processados++
         continue
       }
 
-      const sucesso = await enviarParaMeta(campanha.pixel_id, campanha.access_token_meta, evt)
+      const { data: campanha } = await supabase
+        .from('campanhas')
+        .select('pixel_id, access_token_meta')
+        .eq('id', evt.campanha_id ?? '00000000-0000-0000-0000-000000000000')
+        .maybeSingle<{ pixel_id: string | null; access_token_meta: string | null }>()
+      const token = decifrarToken(campanha?.access_token_meta)
 
-      if (sucesso) {
+      // Campanha sem pixel ou token (ou token que não decifra): nada a enviar
+      if (!campanha?.pixel_id || !token) {
+        await supabase.from('meta_eventos_fila').delete().eq('id', evt.id)
+        processados++
+        continue
+      }
+
+      const resposta = await enviarParaMeta(campanha.pixel_id, token, evt)
+      if (resposta === 'ok') {
         await supabase.from('meta_eventos_fila').delete().eq('id', evt.id)
         processados++
       } else {
-        await agendarRetry(supabase, evt)
+        await agendarRetry(supabase, evt, resposta)
         falhas++
       }
     } catch (err) {
-      console.error(`[Meta] erro processando evento ${evt.id}:`, err)
+      console.error(`[Meta] erro processando evento ${evt.id}:`, err instanceof Error ? err.message : String(err))
       try {
-        await agendarRetry(supabase, evt)
+        await agendarRetry(supabase, evt, { permanente: false, erro: 'exceção no envio' })
       } catch {
-        // Se nem o retry agendar der, registra o erro e conta
-        falhas++
+        // o próximo ciclo tenta de novo
       }
+      falhas++
     }
   }
 
@@ -134,99 +164,39 @@ export async function processarFilaMeta(): Promise<ProcessamentoResultado> {
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
-function montarPayload(evento: EventoMeta): Record<string, unknown> {
-  return {
-    evento:     evento.evento,
-    lead_id:    evento.leadId,
-    campanha_id: evento.campanhaId,
-    valor:      evento.valor,
-    moeda:      evento.moeda ?? 'BRL',
-    fbclid:     evento.fbclid,
-    click_id:   evento.clickId,
-    unidade_id: evento.unidadeId,
-  }
-}
+type Falha = { permanente: boolean; erro: string }
 
-async function enviarParaMeta(
-  pixelId: string,
-  accessToken: string,
-  evt: { id: string; payload: Record<string, unknown>; evento_tipo: string },
-): Promise<boolean> {
-  const url = `${META_API}/${pixelId}/events`
-
-  const eventName = NOME_EVENTO_META[evt.evento_tipo] ?? 'Lead'
-
-  const body = {
-    data: [
-      {
-        event_name:     eventName,
-        event_time:     Math.floor(Date.now() / 1000),
-        action_source:  'website',
-        event_source_url: `https://vittadesk.com.br`,
-        user_data: {
-          fbclid: evt.payload.fbclid ?? undefined,
-          click_id: evt.payload.click_id ?? undefined,
-        },
-        custom_data: {
-          lead_id:    evt.payload.lead_id,
-          campanha_id: evt.payload.campanha_id,
-          valor:      evt.payload.valor,
-        },
-      },
-    ],
-    access_token: accessToken,
-  }
-
-  const res = await fetch(url, {
+async function enviarParaMeta(pixelId: string, accessToken: string, evt: LinhaDaFila): Promise<'ok' | Falha> {
+  const res = await fetch(`${META_API}/${encodeURIComponent(pixelId)}/events`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
+    body: JSON.stringify({ data: [{ ...evt.payload, event_id: evt.id }], access_token: accessToken }),
+    signal: AbortSignal.timeout(15_000),
   })
+  if (res.ok) return 'ok'
 
-  if (res.ok) return true
-
-  const text = await res.text()
-  console.error(`[Meta] HTTP ${res.status} para evento ${evt.id}: ${text}`)
-
-  // 4xx (exceto 429) = erro permanente
-  if (res.status >= 400 && res.status < 500 && res.status !== 429) {
-    // Marca como erro permanente: marca com tentativas >= max
-    return false
-  }
-
-  return false
+  const texto = (await res.text()).slice(0, 300)
+  console.error(`[Meta] HTTP ${res.status} para evento ${evt.id}: ${texto}`)
+  // 4xx (menos 429) é erro do pedido (token, pixel, formato): tentar de novo
+  // não muda a resposta.
+  const permanente = res.status >= 400 && res.status < 500 && res.status !== 429
+  return { permanente, erro: `HTTP ${res.status}: ${texto}` }
 }
 
-const NOME_EVENTO_META: Record<string, string> = {
-  lead:               'Lead',
-  orcamento_enviado:  'ViewContent',
-  orcamento_aceito:   'Purchase',
-  orcamento_recusado: 'AddToCart',
-}
-
-async function agendarRetry(
-  supabase: ReturnType<typeof adminClient>,
-  evt: { id: string; tentativas: number; max_tentativas: number },
-): Promise<void> {
-  const tentativas = evt.tentativas + 1
-  const minutos = tentativas <= BACKOFF_MINUTOS.length
-    ? BACKOFF_MINUTOS[tentativas - 1]
-    : null // ∞ = não agenda mais
-
-  const proxima = minutos
-    ? new Date(Date.now() + minutos * 60_000).toISOString()
-    : new Date('9999-12-31T23:59:59Z').toISOString()
-
-  const erroMsg = minutos
-    ? `tentativa ${tentativas}/${evt.max_tentativas}, retry em ${minutos}min`
-    : `máximo de tentativas atingido (${tentativas})`
+async function agendarRetry(supabase: Admin, evt: LinhaDaFila, falha: Falha): Promise<void> {
+  const tentativas = falha.permanente ? evt.max_tentativas : evt.tentativas + 1
+  const minutos = !falha.permanente && tentativas <= BACKOFF_MINUTOS.length ? BACKOFF_MINUTOS[tentativas - 1] : null
 
   await supabase
     .from('meta_eventos_fila')
     .update({
       tentativas,
-      proxima_tentativa: proxima,
-      erro: erroMsg,
+      proxima_tentativa: minutos
+        ? new Date(Date.now() + minutos * 60_000).toISOString()
+        : new Date('9999-12-31T23:59:59Z').toISOString(),
+      erro: falha.permanente
+        ? `erro permanente: ${falha.erro}`
+        : `tentativa ${tentativas}/${evt.max_tentativas}: ${falha.erro}`,
     })
     .eq('id', evt.id)
 }
