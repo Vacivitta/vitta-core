@@ -71,24 +71,34 @@ export async function PATCH(
   // Verificar que o agente pertence à unidade
   const { data: existente } = await supabase
     .from('ia_agentes')
-    .select('unit_id, status')
+    .select('unit_id, status, modelo_id, funcionamento')
     .eq('id', agenteId)
     .single()
 
   if (!existente) return NextResponse.json({ error: 'agente não encontrado' }, { status: 404 })
   if (existente.unit_id !== profile.unit_id) return NextResponse.json({ error: 'sem permissão' }, { status: 403 })
 
-  const body = await request.json()
-  const { nome, identidade, instrucoes, funcionamento, sobreposicoes, status, aprovado_por, aprovado_em, pausado_motivo } = body as {
+  const body = await request.json().catch(() => null)
+  if (!body || typeof body !== 'object') return NextResponse.json({ error: 'corpo inválido' }, { status: 400 })
+  // aprovado_por e aprovado_em não vêm do navegador: são quem aprovou e quando
+  const { nome, identidade, instrucoes, funcionamento, sobreposicoes, status, pausado_motivo } = body as {
     nome?: string
     identidade?: Record<string, unknown>
     instrucoes?: string
     funcionamento?: Record<string, unknown>
     sobreposicoes?: Record<string, unknown>
     status?: IaAgenteStatus
-    aprovado_por?: string
-    aprovado_em?: string
     pausado_motivo?: string
+  }
+
+  // Agente adotado de um modelo: identidade e instruções são do modelo (mudam
+  // com nova versão dele), e as regras também; a unidade ajusta o resto.
+  const adotado = !!existente.modelo_id
+  if (adotado && (identidade !== undefined || instrucoes !== undefined)) {
+    return NextResponse.json({ error: 'identidade e instruções de agente adotado vêm do modelo' }, { status: 400 })
+  }
+  if (status !== undefined && !['rascunho', 'aprovado', 'pausado', 'desativado'].includes(status)) {
+    return NextResponse.json({ error: 'status inválido' }, { status: 400 })
   }
 
   const updates: Record<string, unknown> = {
@@ -98,13 +108,16 @@ export async function PATCH(
   if (nome !== undefined) updates.nome = nome
   if (identidade !== undefined) updates.identidade = identidade
   if (instrucoes !== undefined) updates.instrucoes = instrucoes
-  if (funcionamento !== undefined) updates.funcionamento = funcionamento
+  if (funcionamento !== undefined) {
+    const regrasDoModelo = (existente.funcionamento as Record<string, unknown> | null)?.regras
+    updates.funcionamento = adotado ? { ...funcionamento, regras: regrasDoModelo } : funcionamento
+  }
   if (sobreposicoes !== undefined) updates.sobreposicoes = sobreposicoes
   if (status !== undefined) {
     updates.status = status
     if (status === 'aprovado') {
-      updates.aprovado_por = aprovado_por ?? user.id
-      updates.aprovado_em = aprovado_em ?? new Date().toISOString()
+      updates.aprovado_por = user.id
+      updates.aprovado_em = new Date().toISOString()
     }
     if (status === 'pausado') {
       updates.pausado_em = new Date().toISOString()
@@ -119,7 +132,10 @@ export async function PATCH(
     .select()
     .single()
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  if (error) {
+    console.error('[agentes/id]', error.message)
+    return NextResponse.json({ error: 'Não foi possível salvar o agente' }, { status: 500 })
+  }
 
   return NextResponse.json({ agente })
 }

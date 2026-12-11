@@ -1,99 +1,92 @@
+/**
+ * POST /api/agentes/sugestoes/[sugestaoId]/aprovar — o gestor aprova uma
+ * sugestão do agente e ela roda pelo motor.
+ *
+ * - Só roda uma vez: a sugestão passa de 'pendente' para 'aprovada' numa
+ *   atualização condicional (pendente e ainda no prazo). Duplo clique,
+ *   sugestão vencida ou já recusada recebem 409 e nada roda.
+ * - Só o gestor da unidade (a policy de ia_sugestoes: o atendente não grava).
+ * - A ação roda com as travas de um fluxo (executarAcaoDoAgente): parâmetros
+ *   conferidos, lead da unidade, contexto do lead, origem 'agente_aprovado'.
+ * - Executada, guarda o estado de antes nos parâmetros (para desfazer).
+ */
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
-import { buscarPerfil } from '@/lib/supabase/perfil'
-import { executarAcao } from '@/lib/automacoes-v2/acoes'
-import type { AcaoAutomacao, ContextoExecucao } from '@/lib/automacoes-v2/tipos'
-import type { ContextoAcao } from '@/lib/automacoes-v2/acoes'
+import { createAdminClient } from '@/lib/supabase/admin'
+import { isFlagAtiva } from '@/lib/feature-flags'
+import { executarAcaoDoAgente } from '@/lib/agentes/executar-acao'
 
-// ── POST: aprova sugestão ─────────────────────────────────────────────────────
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+interface Sugestao {
+  id: string
+  unit_id: string
+  lead_id: string
+  agente_id: string
+  execucao_id: string | null
+  acao: string
+  parametros: Record<string, unknown>
+  status: string
+  expira_em: string
+}
 
 export async function POST(
   _request: Request,
   { params }: { params: Promise<{ sugestaoId: string }> },
 ) {
   const supabase = await createClient()
-
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return NextResponse.json({ error: 'não autenticado' }, { status: 401 })
 
-  const { data: profile } = await buscarPerfil(supabase, user.id)
-  if (!profile) return NextResponse.json({ error: 'sem perfil' }, { status: 403 })
-
   const { sugestaoId } = await params
+  if (!UUID.test(sugestaoId)) return NextResponse.json({ error: 'sugestão não encontrada' }, { status: 404 })
 
-  // Buscar sugestão
-  const { data: sugestao } = await supabase
+  const { data: atual } = await supabase
     .from('ia_sugestoes')
-    .select('*')
+    .select('id, unit_id, status, expira_em')
     .eq('id', sugestaoId)
-    .single()
+    .maybeSingle<Pick<Sugestao, 'id' | 'unit_id' | 'status' | 'expira_em'>>()
+  if (!atual) return NextResponse.json({ error: 'sugestão não encontrada' }, { status: 404 })
 
-  if (!sugestao) return NextResponse.json({ error: 'sugestão não encontrada' }, { status: 404 })
-  if (sugestao.unit_id !== profile.unit_id) return NextResponse.json({ error: 'sem permissão' }, { status: 403 })
+  const admin = createAdminClient()
+  if (!await isFlagAtiva('IA_ATIVA', admin, atual.unit_id)) {
+    return NextResponse.json({ error: 'IA desligada nesta unidade' }, { status: 403 })
+  }
 
-  // Atualizar status
-  const { error } = await supabase
+  const agora = new Date().toISOString()
+  const { data: sugestao, error } = await supabase
     .from('ia_sugestoes')
-    .update({
-      status: 'aprovada',
-      decidido_por: user.id,
-      decidido_em: new Date().toISOString(),
-    })
+    .update({ status: 'aprovada', decidido_por: user.id, decidido_em: agora })
     .eq('id', sugestaoId)
     .eq('status', 'pendente')
+    .gt('expira_em', agora)
+    .select('id, unit_id, lead_id, agente_id, execucao_id, acao, parametros, status, expira_em')
+    .maybeSingle<Sugestao>()
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-
-  // Executar a ação via motor V2.0-A
-  const resultado = await executarAcaoAprovada(supabase, sugestao)
-
-  // Atualizar sugestão com o resultado
-  await supabase
-    .from('ia_sugestoes')
-    .update({
-      status: resultado.ok ? 'executada' : 'recusada',
-    })
-    .eq('id', sugestaoId)
-
-  return NextResponse.json({
-    ok: true,
-    status: 'aprovada',
-    executada: resultado.ok,
-    erro: resultado.erro,
-  })
-}
-
-// ── Executar ação aprovada ───────────────────────────────────────────────────────
-
-async function executarAcaoAprovada(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  sugestao: { acao: string; parametros: Record<string, unknown>; lead_id: string; unit_id: string },
-): Promise<{ ok: boolean; erro?: string }> {
-  const acaoAutomacao: AcaoAutomacao = {
-    tipo: sugestao.acao as AcaoAutomacao['tipo'],
-    params: sugestao.parametros,
+  if (error) return NextResponse.json({ error: 'Não foi possível aprovar' }, { status: 500 })
+  if (!sugestao) {
+    const motivo = atual.status !== 'pendente' ? `a sugestão já está ${atual.status}` : 'a sugestão venceu'
+    return NextResponse.json({ error: motivo }, { status: 409 })
   }
 
-  const contexto: ContextoExecucao = {
-    unit_id: sugestao.unit_id,
-    lead_id: sugestao.lead_id,
-    conversation_id: null,
-    // Aprovada por uma pessoa, mas proposta pelo agente: a ação roda, e a
-    // cascata dela não manda mensagem ao paciente.
+  const r = await executarAcaoDoAgente(admin, {
+    unitId: sugestao.unit_id,
+    leadId: sugestao.lead_id,
+    agenteId: sugestao.agente_id,
+    execucaoId: sugestao.execucao_id,
+    acao: sugestao.acao,
+    parametros: sugestao.parametros,
     origem: 'agente_aprovado',
-    dados_extras: { origem: 'sugestao_agente' },
-  }
+  })
 
-  const exec: ContextoAcao = {
-    fluxo_id: 'sugestao',
-    gatilho: 'mensagem_recebida',
-    profundidade: 0,
+  if (r.ok) {
+    await admin
+      .from('ia_sugestoes')
+      .update({ status: 'executada', parametros: { ...r.params, ...r.antes } })
+      .eq('id', sugestao.id)
+      .eq('status', 'aprovada')
   }
+  // Se falhou, fica 'aprovada' (decidida): não volta para a fila nem roda de novo
 
-  try {
-    const resultado = await executarAcao(supabase, acaoAutomacao, contexto, exec)
-    return { ok: resultado.ok, erro: resultado.erro }
-  } catch (err) {
-    return { ok: false, erro: err instanceof Error ? err.message : 'erro desconhecido' }
-  }
+  return NextResponse.json({ ok: true, status: r.ok ? 'executada' : 'aprovada', executada: r.ok, erro: r.erro })
 }

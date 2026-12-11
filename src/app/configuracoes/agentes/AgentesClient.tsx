@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import { reversaoDe } from '@/lib/agentes/monitor/regras'
 import type {
   IaAgente,
   IaAgenteConhecimento,
@@ -84,13 +85,14 @@ export default function AgentesClient({
     setLoading(true)
     const novo = !iaAtivaLocal
 
-    await fetch('/api/agentes/feature', {
+    const res = await fetch('/api/agentes/feature', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ativo: novo }),
-    }).catch(() => {})
+    }).catch(() => null)
 
-    setIaAtivaLocal(novo)
+    if (res?.ok) setIaAtivaLocal(novo)
+    else alert('Não foi possível mudar a IA desta unidade.')
     setLoading(false)
   }, [iaAtivaLocal])
 
@@ -254,6 +256,7 @@ export default function AgentesClient({
           </p>
         </div>
         <div className="flex items-center gap-3">
+          <ChaveIA />
           <label className="flex items-center gap-2 cursor-pointer">
             <span className="text-sm text-neutral-600 dark:text-neutral-400">IA ativa</span>
             <div
@@ -1238,19 +1241,34 @@ function SugestoesTab({
   const [aprovando, setAprovando] = useState<string | null>(null)
   const [recusando, setRecusando] = useState<string | null>(null)
 
+  const [desfazendo, setDesfazendo] = useState<string | null>(null)
+
+  // A rota devolve { error } quando não roda (já decidida, vencida, sem volta)
+  const decidir = async (id: string, acao: 'aprovar' | 'recusar' | 'desfazer') => {
+    const res = await fetch(`/api/agentes/sugestoes/${id}/${acao}`, { method: 'POST' }).catch(() => null)
+    const json = await res?.json().catch(() => null) as { error?: string; executada?: boolean; erro?: string } | null
+    if (!res?.ok) alert(json?.error ?? 'Não foi possível concluir.')
+    else if (acao === 'aprovar' && json?.executada === false) alert(`Aprovada, mas a ação não rodou: ${json.erro ?? 'erro'}`)
+    onAtualizar()
+  }
+
   const aprovar = async (id: string) => {
     setAprovando(id)
-    // TODO: implementar execução da ação aprovada via motor V2.0-A
-    await fetch(`/api/agentes/sugestoes/${id}/aprovar`, { method: 'POST' }).catch(() => {})
-    onAtualizar()
+    await decidir(id, 'aprovar')
     setAprovando(null)
   }
 
   const recusar = async (id: string) => {
     setRecusando(id)
-    await fetch(`/api/agentes/sugestoes/${id}/recusar`, { method: 'POST' }).catch(() => {})
-    onAtualizar()
+    await decidir(id, 'recusar')
     setRecusando(null)
+  }
+
+  const desfazer = async (id: string) => {
+    if (!confirm('Desfazer esta ação do agente?')) return
+    setDesfazendo(id)
+    await decidir(id, 'desfazer')
+    setDesfazendo(null)
   }
 
   const pendentes = sugestoes.filter(s => s.status === 'pendente')
@@ -1349,8 +1367,90 @@ function SugestoesTab({
                     {new Date(s.criado_em).toLocaleDateString('pt-BR')}
                   </span>
                 </div>
+                {s.status === 'executada' && !('desfaz' in (s.parametros ?? {})) && reversaoDe(s.acao, s.parametros ?? {}) && (
+                  <button
+                    onClick={() => desfazer(s.id)}
+                    disabled={desfazendo === s.id}
+                    className="px-2.5 py-1 border border-neutral-300 text-neutral-600 text-xs rounded-md hover:bg-neutral-100 disabled:opacity-50"
+                  >
+                    {desfazendo === s.id ? '...' : 'Desfazer'}
+                  </button>
+                )}
               </div>
             ))}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Chave de IA da unidade (gravada cifrada pelo servidor; nunca volta à tela)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+function ChaveIA() {
+  const [estado, setEstado] = useState<{ configurada: boolean; pode_gravar: boolean } | null>(null)
+  const [aberto, setAberto] = useState(false)
+  const [valor, setValor] = useState('')
+  const [salvando, setSalvando] = useState(false)
+
+  useEffect(() => {
+    fetch('/api/agentes/chave').then(r => r.ok ? r.json() : null).then(setEstado).catch(() => setEstado(null))
+  }, [])
+
+  const salvar = async (chave: string | null) => {
+    setSalvando(true)
+    const res = await fetch('/api/agentes/chave', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chave }),
+    }).catch(() => null)
+    const json = await res?.json().catch(() => null) as { error?: string; configurada?: boolean } | null
+    if (!res?.ok) alert(json?.error ?? 'Não foi possível salvar a chave.')
+    else {
+      setEstado(e => e ? { ...e, configurada: !!json?.configurada } : e)
+      setValor('')
+      setAberto(false)
+    }
+    setSalvando(false)
+  }
+
+  if (!estado) return null
+  return (
+    <div className="relative">
+      <button
+        onClick={() => setAberto(a => !a)}
+        className="px-3 py-1.5 border border-neutral-300 dark:border-neutral-600 text-sm rounded-md text-neutral-700 dark:text-neutral-300 hover:bg-neutral-50 dark:hover:bg-neutral-800"
+      >
+        {estado.configurada ? 'Chave de IA configurada' : 'Configurar chave de IA'}
+      </button>
+      {aberto && (
+        <div className="absolute right-0 mt-2 w-80 z-10 bg-white dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg shadow-lg p-3 space-y-2">
+          {!estado.pode_gravar && (
+            <p className="text-xs text-orange-700">O servidor ainda não tem a chave de cifra (IA_TOKEN_CHAVE). Fale com a Infra.</p>
+          )}
+          <input
+            type="password"
+            autoComplete="off"
+            value={valor}
+            onChange={e => setValor(e.target.value)}
+            placeholder={estado.configurada ? 'Nova chave (substitui a atual)' : 'Chave do provedor de IA'}
+            className="w-full px-2 py-1.5 text-sm border border-neutral-300 dark:border-neutral-600 rounded-md bg-transparent"
+          />
+          <div className="flex justify-between gap-2">
+            {estado.configurada ? (
+              <button onClick={() => salvar(null)} disabled={salvando} className="text-xs text-red-600 hover:underline disabled:opacity-50">
+                Remover chave
+              </button>
+            ) : <span />}
+            <button
+              onClick={() => salvar(valor)}
+              disabled={salvando || !valor.trim() || !estado.pode_gravar}
+              className="px-3 py-1 bg-blue-600 text-white text-sm rounded-md hover:bg-blue-700 disabled:opacity-50"
+            >
+              {salvando ? 'Salvando...' : 'Salvar'}
+            </button>
           </div>
         </div>
       )}
