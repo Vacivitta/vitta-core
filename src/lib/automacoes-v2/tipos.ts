@@ -44,7 +44,7 @@ export const TRIGGER_LABELS: Record<TriggerAutomacao, string> = {
   orcamento_aceito:     'Orçamento aceito',
   orcamento_recusado:   'Orçamento recusado',
   orcamento_expirado:   'Orçamento expirado',
-  orcamento_em_analise: 'Orçamento em análise',
+  orcamento_em_negociacao: 'Orçamento em negociação',
   data_chegou:          'Data chegou',
   data_dia_anterior:    'Dia anterior à data',
   lead_criado:          'Lead criado',

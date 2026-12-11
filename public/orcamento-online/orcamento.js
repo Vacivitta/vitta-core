@@ -52,6 +52,18 @@
   const precoCom = p => round2(total * (1 - p.desconto));
   const waUnidade = U.whatsapp_numero || CENTRAL.whatsapp_numero;
 
+  /* ---------- visualizado ----------
+     Avisa o VittaDesk que o paciente abriu. Só o navegador roda este script:
+     a prévia do link no WhatsApp lê o HTML e não conta como visualização. */
+  if (O.token && O.status === "enviado") {
+    fetch("/api/orcamento/visualizado", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: O.token }),
+      keepalive: true
+    }).catch(() => {});
+  }
+
   /* ---------- textos do topo ---------- */
   document.title = `Seu plano vacinal · ${U.nome}`;
   document.querySelectorAll('[data-bind="numero"]').forEach(e => e.textContent = "Orçamento #" + O.numero);

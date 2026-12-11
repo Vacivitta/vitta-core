@@ -1,5 +1,7 @@
 import { createClient } from '@/lib/supabase/client'
 import type { QuoteWithItems, QuoteStatus } from '@/types/database'
+import { partesBR } from '@/lib/datas-br'
+import { vencido } from '@/lib/orcamento/status'
 
 /** Uma janela de atendimento do WhatsApp: mensagens livres (e arquivos) só até 24h após a última do cliente. */
 const JANELA_MS = 24 * 60 * 60 * 1000
@@ -31,6 +33,13 @@ export async function enviarOrcamentoWhatsapp(quoteId: string, legenda: string):
     .single()
   if (error || !data) throw new Error('Orçamento não encontrado.')
   if (!data.lead_id) throw new Error('Este orçamento não tem cliente vinculado.')
+  // O link de um orçamento vencido abre a página de expirado (mesma regra da
+  // rota de status, src/lib/orcamento/status.ts)
+  const { ano, mes, dia } = partesBR(new Date())
+  const hoje = `${ano}-${String(mes).padStart(2, '0')}-${String(dia).padStart(2, '0')}`
+  if (data.status === 'expirado' || vencido(data.validade_ate, hoje)) {
+    throw new Error('O orçamento está vencido. Estenda a validade antes de reenviar (o link continua o mesmo).')
+  }
 
   const { data: conv } = await supabase
     .from('wa_conversations')

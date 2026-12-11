@@ -1,6 +1,4 @@
 ﻿import { createAdminClient } from '@/lib/supabase/admin'
-import { createClient } from '@/lib/supabase/server'
-import { despacharEvento } from '@/lib/automacoes-v2'
 import type { QuoteWithItems } from '@/types/database'
 import { PACOTE_DEFAULTS } from '@/types/database'
 import { readFile } from 'node:fs/promises'
@@ -63,33 +61,8 @@ export async function GET(_req: Request, { params }: RouteContext) {
 
   if (!data) return new Response('Orçamento não encontrado', { status: 404 })
 
-  // ── Privacidade: só marca como visualizado se NÃO está logado no VittaDesk ──
-  // O admin client não carrega cookies; a sessão só existe no server client.
-  const sessionClient = await createClient()
-  const { data: { user } } = await sessionClient.auth.getUser()
-  const isLoggedIn = user !== null
-  if (!isLoggedIn && !data.visualizado_em && ['rascunho', 'enviado'].includes(data.status)) {
-    await supabase
-      .from('quotes')
-      .update({
-        visualizado_em: new Date().toISOString(),
-        status: data.status === 'enviado' ? 'visualizado' : data.status,
-      })
-      .eq('token_publico', token)
-
-    if (data.status === 'enviado' && data.lead_id) {
-      try {
-        await despacharEvento(supabase, {
-          gatilho: 'orcamento_visualizado',
-          lead_id: data.lead_id,
-          unit_id: data.unit_id,
-          dados_extras: { quote_id: data.id, quote_numero: data.numero ?? null },
-        })
-      } catch (e) {
-        console.error('[orcamento/page] despacharEvento falhou:', e instanceof Error ? e.message : String(e))
-      }
-    }
-  }
+  // O visualizado não é marcado aqui: a prévia do link no WhatsApp também faz
+  // este GET. Quem marca é o script da página (POST /api/orcamento/visualizado).
 
   const quote: QuoteWithItems = {
     ...data,
@@ -101,8 +74,8 @@ export async function GET(_req: Request, { params }: RouteContext) {
   // ── Montar dados para a página ──────────────────────────────────────────────
   const unitRaw = await getUnit(supabase, data.unit_id)
 
-  // Buscar produtos do catálogo que correspondem aos itens do orçamento.
-  // Prefere a unidade do orçamento; se ela não tiver nada semeado, usa outra.
+  // Buscar produtos do catálogo que correspondem aos itens do orçamento, só da
+  // unidade do orçamento (o catálogo de outra unidade não aparece ao paciente).
   const productNames = quote.items.map(i => i.nome_snapshot).filter(Boolean)
   const productCols = 'nome,slug,categoria,cor,descricao,protege_contra,aplicacao,tipo_vacina,imagem,imagem_fit'
   const { data: unitProducts } = await supabase
@@ -110,9 +83,7 @@ export async function GET(_req: Request, { params }: RouteContext) {
     .select(productCols)
     .eq('unit_id', data.unit_id)
     .in('nome', productNames)
-  const products = unitProducts && unitProducts.length > 0
-    ? unitProducts
-    : (await supabase.from('products').select(productCols).in('nome', productNames)).data ?? []
+  const products = unitProducts ?? []
 
   const productMap = new Map(products.map(p => [p.nome, p]))
   const catalogo = quote.items
@@ -174,6 +145,7 @@ export async function GET(_req: Request, { params }: RouteContext) {
   const dados = {
     orcamento: {
       numero: String(quote.numero ?? '0001'),
+      token,
       status: quote.status,
       emitido_em: quote.criado_em ? new Date(quote.criado_em).toISOString().slice(0, 10) : '',
       valido_ate: quote.validade_ate ?? '',
