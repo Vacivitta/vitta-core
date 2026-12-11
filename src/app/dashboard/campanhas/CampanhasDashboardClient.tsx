@@ -12,7 +12,8 @@ interface CampanhaDados {
   enviados: number
   aceitos: number
   recusados: number
-  receita: number
+  /** null: o usuário não é gestor e não vê receita */
+  receita: number | null
 }
 
 interface Props {
@@ -36,6 +37,7 @@ export default function CampanhasDashboardClient({ campanhas: iniciais, unitId, 
   const [dados, setDados] = useState<CampanhaDados[]>([])
   const [periodo, setPeriodo] = useState(periodoInicial)
   const [carregando, setCarregando] = useState(true)
+  const [verReceita, setVerReceita] = useState(false)
 
   // carregando nasce true e é ligado no clique do período (não no efeito)
   const fetchDados = useCallback(async (per: string) => {
@@ -44,6 +46,7 @@ export default function CampanhasDashboardClient({ campanhas: iniciais, unitId, 
       if (!res.ok) throw new Error()
       const json = await res.json()
       setDados(json.campanhas ?? [])
+      setVerReceita(json.ver_receita === true)
     } catch {
       // Silencioso: dados podem não existir ainda
     } finally {
@@ -61,7 +64,7 @@ export default function CampanhasDashboardClient({ campanhas: iniciais, unitId, 
   const totalEnviados = dados.reduce((s, d) => s + d.enviados, 0)
   const totalAceitos = dados.reduce((s, d) => s + d.aceitos, 0)
   const totalRecusados = dados.reduce((s, d) => s + d.recusados, 0)
-  const totalReceita = dados.reduce((s, d) => s + d.receita, 0)
+  const totalReceita = dados.reduce((s, d) => s + (d.receita ?? 0), 0)
 
   const mapaDados = new Map(dados.map(d => [d.campanha_id, d]))
 
@@ -91,7 +94,9 @@ export default function CampanhasDashboardClient({ campanhas: iniciais, unitId, 
         <Kpi label="Enviados" valor={totalEnviados} cor={'#3E9849'} />
         <Kpi label="Aceitos" valor={totalAceitos} cor={'#3E9849'} />
         <Kpi label="Recusados" valor={totalRecusados} cor={'#C05B3A'} />
-        <Kpi label="Receita" valor={`R$ ${totalReceita.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`} cor={'#C87F1B'} />
+        {verReceita && (
+          <Kpi label="Receita" valor={`R$ ${totalReceita.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`} cor={'#C87F1B'} />
+        )}
       </div>
 
       {/* Tabela */}
@@ -112,7 +117,7 @@ export default function CampanhasDashboardClient({ campanhas: iniciais, unitId, 
                 <th style={{ ...thStyle, textAlign: 'right' }}>Enviados</th>
                 <th style={{ ...thStyle, textAlign: 'right' }}>Aceites</th>
                 <th style={{ ...thStyle, textAlign: 'right' }}>Recusas</th>
-                <th style={{ ...thStyle, textAlign: 'right' }}>Receita</th>
+                {verReceita && <th style={{ ...thStyle, textAlign: 'right' }}>Receita</th>}
               </tr>
             </thead>
             <tbody>
@@ -127,11 +132,13 @@ export default function CampanhasDashboardClient({ campanhas: iniciais, unitId, 
                   <td style={{ ...tdStyle, textAlign: 'right' }}>{d.enviados}</td>
                   <td style={{ ...tdStyle, textAlign: 'right', color: '#3E9849', fontWeight: 600 }}>{d.aceitos}</td>
                   <td style={{ ...tdStyle, textAlign: 'right', color: '#C05B3A' }}>{d.recusados}</td>
-                  <td style={{ ...tdStyle, textAlign: 'right', fontWeight: 600 }}>
-                    {d.receita > 0
-                      ? `R$ ${d.receita.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
-                      : '—'}
-                  </td>
+                  {verReceita && (
+                    <td style={{ ...tdStyle, textAlign: 'right', fontWeight: 600 }}>
+                      {d.receita
+                        ? `R$ ${d.receita.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
+                        : '—'}
+                    </td>
+                  )}
                 </tr>
               ))}
               {/* Total */}
@@ -142,11 +149,13 @@ export default function CampanhasDashboardClient({ campanhas: iniciais, unitId, 
                 <td style={{ ...tdStyle, textAlign: 'right', fontWeight: 600 }}>{totalEnviados}</td>
                 <td style={{ ...tdStyle, textAlign: 'right', fontWeight: 800, color: '#3E9849' }}>{totalAceitos}</td>
                 <td style={{ ...tdStyle, textAlign: 'right', fontWeight: 600, color: '#C05B3A' }}>{totalRecusados}</td>
-                <td style={{ ...tdStyle, textAlign: 'right', fontWeight: 800 }}>
-                  {totalReceita > 0
-                    ? `R$ ${totalReceita.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
-                    : '—'}
-                </td>
+                {verReceita && (
+                  <td style={{ ...tdStyle, textAlign: 'right', fontWeight: 800 }}>
+                    {totalReceita > 0
+                      ? `R$ ${totalReceita.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
+                      : '—'}
+                  </td>
+                )}
               </tr>
             </tbody>
           </table>

@@ -1,142 +1,72 @@
 /**
- * GET /api/dashboard/campanhas
+ * GET /api/dashboard/campanhas?periodo=7d|30d|90d|all
  *
- * Agrega dados de campanhas para o dashboard:
- * - Leads por campanha
- * - Orçamentos por status por campanha
- * - Receita (orçamentos aceitos)
+ * Por campanha da unidade ativa: leads que chegaram por ela no período e o que
+ * aconteceu com os orçamentos desses leads (enviados, aceitos, recusados).
+ * A receita (soma dos orçamentos aceitos) só vai para gestor e admin.
  *
- * Query params:
- *   periodo: 7d | 30d | 90d | all (default: 30d)
+ * Leads e orçamentos vêm com a sessão do usuário (a RLS limita às unidades dele).
  */
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { createAdminClient } from '@/lib/supabase/admin'
 import { buscarPerfil } from '@/lib/supabase/perfil'
-import { redirect } from 'next/navigation'
+import { isPerfilGestor } from '@/lib/auth/access'
+import { agregarCampanhas, inicioDoPeriodo } from '@/lib/campanhas/dashboard'
 
 export const dynamic = 'force-dynamic'
 
 export async function GET(req: NextRequest) {
   const supabase = await createClient()
-
   const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!user) return NextResponse.json({ error: 'Não autenticado' }, { status: 401 })
 
-  const profileResult = await buscarPerfil(supabase, user.id, 'unit_id')
-  if (!profileResult.data) redirect('/login')
+  const { data: perfil } = await buscarPerfil(supabase, user.id, 'unit_id, perfil')
+  const unitId = perfil?.unit_id
+  if (!unitId) return NextResponse.json({ error: 'Sem unidade ativa' }, { status: 403 })
+  const verReceita = isPerfilGestor(perfil?.perfil)
 
-  const profile = profileResult.data
-  const unitId = profile.unit_id
+  const periodo = req.nextUrl.searchParams.get('periodo') ?? '30d'
+  const desde = inicioDoPeriodo(periodo, new Date())
 
-  const { searchParams } = req.nextUrl
-  const periodo = searchParams.get('periodo') ?? '30d'
-  const dataInicio = periodo === 'all' ? null : calcDataInicio(periodo)
+  // A policy de campanhas é só do gestor (161); o atendente também vê o painel.
+  // Só o nome e a plataforma, da unidade ativa (validada por buscarPerfil
+  // contra user_units): o token não sai.
+  const { data: campanhas, error: campErr } = await createAdminClient()
+    .from('campanhas')
+    .select('id, nome, plataforma, ativa')
+    .eq('unit_id', unitId)
+    .order('nome')
+  if (campErr) return NextResponse.json({ error: 'Não deu para ler as campanhas' }, { status: 500 })
 
-  const admin = (await import('@supabase/supabase-js')).createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
+  let leadsQuery = supabase
+    .from('leads')
+    .select('id, campanha_id')
+    .eq('unit_id', unitId)
+    .not('campanha_id', 'is', null)
+  if (desde) leadsQuery = leadsQuery.gte('created_at', desde)
+  const { data: leads, error: leadsErr } = await leadsQuery
+  if (leadsErr) return NextResponse.json({ error: 'Não deu para ler os leads' }, { status: 500 })
+
+  // Orçamentos dos leads de campanha (em lotes, para a lista caber na URL)
+  const ids = (leads ?? []).map(l => l.id as string)
+  const orcamentos: { lead_id: string; status: string; total_calculado: number | null; enviado_em: string | null }[] = []
+  for (let i = 0; i < ids.length; i += 150) {
+    const { data, error } = await supabase
+      .from('quotes')
+      .select('lead_id, status, total_calculado, enviado_em')
+      .eq('unit_id', unitId)
+      .in('lead_id', ids.slice(i, i + 150))
+    if (error) return NextResponse.json({ error: 'Não deu para ler os orçamentos' }, { status: 500 })
+    orcamentos.push(...(data ?? []))
+  }
+
+  const dados = agregarCampanhas(
+    campanhas ?? [],
+    (leads ?? []) as { id: string; campanha_id: string }[],
+    orcamentos,
+    { verReceita },
   )
 
-  const leadsBase = admin.from('leads').select('lead_id, campanha_id, created_at').eq('unit_id', unitId).neq('campanha_id', null)
-  const leadsQuery = dataInicio ? leadsBase.gte('created_at', dataInicio) : leadsBase
-
-  const orcBase = admin.from('quotes').select('lead_id, status, total_calculado, enviado_em').eq('unit_id', unitId)
-  const orcQuery = dataInicio ? orcBase.gte('enviado_em', dataInicio) : orcBase
-
-  const [campanhasRes, leadsRes, orcamentosRes] = await Promise.all([
-    admin
-      .from('campanhas')
-      .select('id, nome, plataforma, utm_source, utm_campaign, ativa')
-      .eq('unit_id', unitId)
-      .order('nome'),
-
-    leadsQuery,
-
-    orcQuery,
-  ])
-
-  const campanhas = (campanhasRes.data ?? []) as {
-    id: string
-    nome: string
-    plataforma: string
-    utm_source: string | null
-    utm_campaign: string | null
-    ativa: boolean
-  }[]
-
-  const leads = (leadsRes.data ?? []) as { lead_id: string; campanha_id: string; created_at: string }[]
-  const orcamentos = (orcamentosRes.data ?? []) as {
-    lead_id: string
-    status: string
-    total_calculado: number | null
-    enviado_em: string | null
-  }[]
-
-  // ── Agregação ─────────────────────────────────────────────────────────────
-
-  const mapa: Record<string, {
-    campanha_id: string
-    nome: string
-    plataforma: string
-    ativa: boolean
-    leads: number
-    enviados: number
-    aceitos: number
-    recusados: number
-    receita: number
-  }> = {}
-
-  for (const c of campanhas) {
-    mapa[c.id] = {
-      campanha_id: c.id,
-      nome: c.nome,
-      plataforma: c.plataforma,
-      ativa: c.ativa,
-      leads: 0,
-      enviados: 0,
-      aceitos: 0,
-      recusados: 0,
-      receita: 0,
-    }
-  }
-
-  for (const l of leads) {
-    if (mapa[l.campanha_id]) {
-      mapa[l.campanha_id].leads++
-    }
-  }
-
-  // Mapa lead_id → campanha_id para join
-  const leadCampanhaMap = new Map(leads.map(l => [l.lead_id, l.campanha_id]))
-
-  for (const o of orcamentos) {
-    const campId = leadCampanhaMap.get(o.lead_id)
-    if (!campId || !mapa[campId]) continue
-
-    switch (o.status) {
-      case 'enviado':
-      case 'visualizado':
-        mapa[campId].enviados++
-        break
-      case 'aceito':
-        mapa[campId].aceitos++
-        mapa[campId].receita += o.total_calculado ?? 0
-        break
-      case 'recusado':
-        mapa[campId].recusados++
-        break
-    }
-  }
-
-  const dados = Object.values(mapa)
-
-  return NextResponse.json({ campanhas: dados, periodo })
-}
-
-function calcDataInicio(periodo: string): string {
-  const dias = { '7d': 7, '30d': 30, '90d': 90 }
-  const n = dias[periodo as keyof typeof dias] ?? 30
-  const d = new Date()
-  d.setDate(d.getDate() - n)
-  return d.toISOString().slice(0, 10)
+  return NextResponse.json({ campanhas: dados, periodo, ver_receita: verReceita })
 }

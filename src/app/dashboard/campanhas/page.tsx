@@ -28,15 +28,8 @@ export default async function CampanhasDashboardPage({
   const params = await searchParams
   const periodo = params.periodo ?? '30d'
 
-  const url = new URL(`${process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3000'}/api/dashboard/campanhas`)
-  url.searchParams.set('periodo', periodo)
-
-  const admin = (await import('@supabase/supabase-js')).createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-  )
-
-  const { data, error } = await admin
+  // Com a sessão do usuário: a RLS limita às unidades dele
+  const { data } = await supabase
     .from('campanhas')
     .select('id, nome, plataforma, utm_source, utm_campaign, ativa, criado_em')
     .eq('unit_id', unitId)
