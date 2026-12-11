@@ -14,7 +14,7 @@
  *
  *   quote_automations (regra por evento de orçamento)
  *     quote_status          → orcamento_criado/enviado/visualizado/aceito/
- *                             recusado/em_analise/expirado
+ *                             recusado/em_negociacao/expirado
  *                             (o modelo da regra é um campo à parte: ele sai
  *                             junto com a ação escolhida)
  *
@@ -85,7 +85,7 @@ const GATILHO_POR_STATUS_ORCAMENTO: Record<string, string> = {
   visualizado:    'orcamento_visualizado',
   aceito:         'orcamento_aceito',
   recusado:       'orcamento_recusado',
-  em_negociacao:  'orcamento_em_analise',
+  em_negociacao:  'orcamento_em_negociacao',
   expirado:       'orcamento_expirado',
 }
 

@@ -1952,12 +1952,12 @@ function LeadDrawer({
               async function handleCopyLink(q: LeadQuote) {
                 const url = `${window.location.origin}/orcamento/ver/${q.token_publico}`
                 if (q.status === 'rascunho') {
-                  await fetch('/api/orcamento/respond', {
+                  const r = await fetch('/api/orcamento/respond', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ token: q.token_publico, status: 'enviado' }),
+                    body: JSON.stringify({ quote_id: q.id, status: 'enviado' }),
                   })
-                  setQuotes(prev => prev.map(x => x.id === q.id ? { ...x, status: 'enviado' as QuoteStatus } : x))
+                  if (r.ok) setQuotes(prev => prev.map(x => x.id === q.id ? { ...x, status: 'enviado' as QuoteStatus } : x))
                 }
                 await navigator.clipboard.writeText(url)
                 setCopiedQuoteId(q.id)

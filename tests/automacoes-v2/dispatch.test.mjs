@@ -3,7 +3,8 @@
  *
  * Verifica por inspeção estática que:
  * 1. despacho.ts exporta despacharEvento com a assinatura correta
- * 2. page.tsx (ver de orcamento) despacha orcamento_visualizado
+ * 2. a rota /api/orcamento/visualizado (chamada pelo script da página)
+ *    despacha orcamento_visualizado; o GET da página não marca nada
  * 3. feature-flags.ts expõe isFlagAtiva
  * 4. respond route.ts despacha orcamento_<status>
  *
@@ -38,10 +39,17 @@ test('despacho: despacharEvento exportado com assinatura correta', () => {
   assert.ok(content.includes('fluxos: {'), 'retorna lista de fluxos')
 })
 
-// ─── 2. route.ts (ver público) dispara orcamento_visualizado ────────────────
+// ─── 2. visualizado vem do script da página, não do GET ─────────────────────
 
-test('despacho: ver/[token]/route.ts chama despacharEvento para orcamento_visualizado', () => {
-  const content = readSource('src', 'app', 'orcamento', 'ver', '[token]', 'route.ts')
+test('despacho: o GET da página não marca visualizado (a prévia do WhatsApp também faz GET)', () => {
+  const pagina = readSource('src', 'app', 'orcamento', 'ver', '[token]', 'route.ts')
+  assert.ok(!pagina.includes('despacharEvento'), 'o GET não despacha')
+  assert.ok(!pagina.includes("status: 'visualizado'"), 'o GET não grava visualizado')
+  assert.ok(readSource('public', 'orcamento-online', 'orcamento.js').includes('/api/orcamento/visualizado'), 'o script avisa')
+})
+
+test('despacho: /api/orcamento/visualizado chama despacharEvento para orcamento_visualizado', () => {
+  const content = readSource('src', 'app', 'api', 'orcamento', 'visualizado', 'route.ts')
 
   assert.ok(content.includes('despacharEvento'), 'importa/chama despacharEvento')
   assert.ok(content.includes('orcamento_visualizado'), 'gatilho orcamento_visualizado presente')

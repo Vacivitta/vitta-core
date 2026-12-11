@@ -8,7 +8,9 @@ const PUBLIC_PATHS = [
   '/auth/callback',
   '/auth/reset-password',
   '/orcamento/ver',
-'/api/orcamento/check-expiring', // cron (pg_cron) — a rota valida o CRON_SECRET
+  '/orcamento-online/',           // página do orçamento do paciente: modelo HTML, script e imagens, sem dados
+  '/api/orcamento/check-expiring', // cron (pg_cron) — a rota valida o CRON_SECRET
+  '/api/orcamento/visualizado',  // a página do paciente avisa que abriu — a rota valida o token do orçamento
   '/api/cron',                   // cron (pg_cron) — cada rota valida o CRON_SECRET
   '/api/automacoes-v2/executar', // disparo de fluxo por outro sistema — a rota valida o CRON_SECRET
   '/api/automacoes-v2/webhook',  // entrada de fluxo com gatilho webhook — a rota valida o webhook_token

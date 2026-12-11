@@ -15,7 +15,7 @@ test('tipos: todo gatilho tem rótulo', () => {
     'mensagem_recebida', 'mensagem_enviada', 'etapa_movida',
     'orcamento_criado', 'orcamento_enviado', 'orcamento_visualizado',
     'orcamento_aceito', 'orcamento_recusado', 'orcamento_expirado',
-    'orcamento_em_analise', 'data_chegou', 'data_dia_anterior',
+    'orcamento_em_negociacao', 'data_chegou', 'data_dia_anterior',
     'lead_criado', 'lead_ganho', 'lead_perdido', 'lead_reaberto',
     'lead_arquivado', 'lead_desarquivado', 'lead_verificado',
     'compareceu_sim', 'compareceu_nao',

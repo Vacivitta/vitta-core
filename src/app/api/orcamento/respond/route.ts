@@ -7,42 +7,29 @@ import { registrarExecucao, type ResultadoAutomacao } from '@/lib/automacoes/exe
 import { despacharEvento } from '@/lib/automacoes-v2'
 import { enviarEventoMeta } from '@/lib/meta/conversoes'
 import { motorAntigoAtivo } from '@/lib/feature-flags'
-
-// POST /api/orcamento/respond
-// Body: { quote_id: string, status: AutomationTrigger, motivo?: string }
-//
-// Requer usuário autenticado. Atualiza o status e dispara automações.
-// A página pública (orcamento-online) não envia mais aceitar/recusar —
-// a mudança de status é feita pela equipe interna.
+import { ehPedidoDeStatus, transicaoDoStatus } from '@/lib/orcamento/status'
+import { partesBR } from '@/lib/datas-br'
 
 /**
- * POST /api/orcamento/respond
- * Body (autenticado): { quote_id: string, status: AutomationTrigger, motivo?: string }
+ * POST /api/orcamento/respond — a equipe muda o status do orçamento.
+ * Body: { quote_id, status: 'criado' | 'enviado' | 'em_negociacao' | 'aceito' | 'recusado', motivo? }
  *
- * Atualiza o status do orçamento e dispara automações/notificações.
- * Qualquer status definido aqui requer usuário autenticado (RLS garante permissão).
+ * O paciente não muda status (decisão de 11/12/2026): responde no WhatsApp e a
+ * equipe registra aqui. As regras de transição estão em src/lib/orcamento/status.ts:
+ * aceito e recusado podem ser desfeitos; enviado e em negociação exigem o
+ * orçamento dentro da validade; 'criado' só avisa as automações.
  *
- * NOTA: a página pública (orcamento-online) NÃO envia mais aceitar/recusar.
- * A mudança de status é feita pela equipe interna via este endpoint.
+ * Exige sessão; o orçamento precisa ser visível pela RLS do usuário.
  */
-
 export async function POST(req: NextRequest) {
-  const body = await req.json().catch(() => null)
-  if (!body?.quote_id || !body?.status) {
-    return NextResponse.json({ error: 'quote_id e status são obrigatórios' }, { status: 400 })
+  const body = await req.json().catch(() => null) as { quote_id?: unknown; status?: unknown; motivo?: unknown } | null
+  const quote_id = typeof body?.quote_id === 'string' ? body.quote_id : ''
+  const status = body?.status
+  const motivo = typeof body?.motivo === 'string' ? body.motivo : null
+  if (!quote_id || !ehPedidoDeStatus(status)) {
+    return NextResponse.json({ error: 'quote_id e um status da equipe são obrigatórios' }, { status: 400 })
   }
 
-  const { quote_id, status, motivo } = body as {
-    quote_id: string
-    status:   AutomationTrigger
-    motivo?:  string
-  }
-
-  if (status === 'recusado' && !motivo?.trim()) {
-    return NextResponse.json({ error: 'motivo obrigatório para status recusado' }, { status: 400 })
-  }
-
-  // Requer usuário autenticado (nenhum status é mais público)
   const userClient = await createClient()
   const { data: { user } } = await userClient.auth.getUser()
   if (!user) return NextResponse.json({ error: 'Não autorizado' }, { status: 401 })
@@ -56,7 +43,7 @@ export async function POST(req: NextRequest) {
   // ── 1. Buscar o orçamento pelo ID ───────────────────────────────────────────
   const { data: quote, error: fetchErr } = await supabase
     .from('quotes')
-    .select('id, unit_id, lead_id, status, responsavel_id, numero, total_calculado, lead:leads(nome,sobrenome)')
+    .select('id, unit_id, lead_id, status, validade_ate, responsavel_id, numero, total_calculado, lead:leads(nome,sobrenome)')
     .eq('id', quote_id)
     .single()
 
@@ -64,24 +51,25 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Orçamento não encontrado' }, { status: 404 })
   }
 
-  // Impede re-processamento de status finais
-  if (['aceito', 'recusado'].includes(quote.status)) {
-    return NextResponse.json({ error: 'Orçamento já finalizado' }, { status: 409 })
+  // ── 2. Transição pedida ─────────────────────────────────────────────────────
+  const agora = new Date()
+  const { ano, mes, dia } = partesBR(agora)
+  const hoje = `${ano}-${String(mes).padStart(2, '0')}-${String(dia).padStart(2, '0')}`
+  const transicao = transicaoDoStatus(quote.status as QuoteStatus, status, {
+    motivo, validadeAte: quote.validade_ate as string | null, hoje, agora: agora.toISOString(),
+  })
+  if (!transicao.ok) return NextResponse.json({ error: transicao.erro }, { status: transicao.http })
+
+  // Mesmo status de novo (ex.: copiar o link de um orçamento já enviado): nada muda
+  if (!transicao.mudar && status !== 'criado') {
+    return NextResponse.json({ quote: null })
   }
 
-  // ── 2. Atualizar status do orçamento (não aplicável para 'criado') ─────────
   let updatedQuote = null
-  if (status !== 'criado') {
-    const now = new Date().toISOString()
-    const quoteUpdate: Record<string, unknown> = { status: status as QuoteStatus }
-    if (status === 'enviado')     quoteUpdate.enviado_em     = now
-    if (status === 'visualizado') quoteUpdate.visualizado_em = now
-    if (status === 'aceito')      quoteUpdate.aceito_em      = now
-    if (status === 'recusado')    quoteUpdate.motivo_recusa  = motivo?.trim()
-
+  if (transicao.mudar) {
     const { data, error: updateErr } = await supabase
       .from('quotes')
-      .update(quoteUpdate)
+      .update(transicao.campos)
       .eq('id', quote_id)
       .select('*, quote_items(*), template:quote_templates(*), lead:leads(nome,sobrenome,telefone)')
       .single()
@@ -119,8 +107,7 @@ export async function POST(req: NextRequest) {
       console.error('[orcamento/respond] despacharEvento:', e instanceof Error ? e.message : String(e))
     }
 
-    // Copiar o link de novo repete 'enviado': o modelo só vai na primeira vez.
-    if (motorAntigo && (status === 'criado' || quote.status !== status)) {
+    if (motorAntigo) {
       await enviarModeloDaRegra(supabase, quote.unit_id, leadId, status)
     }
 

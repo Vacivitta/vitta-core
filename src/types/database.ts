@@ -750,7 +750,7 @@ export type TriggerAutomacao =
   | 'orcamento_aceito'
   | 'orcamento_recusado'
   | 'orcamento_expirado'
-  | 'orcamento_em_analise'
+  | 'orcamento_em_negociacao'
   | 'data_chegou'
   | 'data_dia_anterior'
   | 'lead_criado'

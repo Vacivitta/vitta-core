@@ -138,7 +138,7 @@ function emLotes<T>(lista: T[], tamanho = 150): T[][] {
 
 /**
  * Desde quando conta a ocorrência de cada lead: a última vez que ele mudou de
- * etapa ou que a conversa dele teve mensagem. Uma execução do fluxo depois
+ * etapa, que a conversa dele teve mensagem ou que uma tarefa dele mudou. Uma execução do fluxo depois
  * desse marco quer dizer que o fluxo já agiu nesta ocorrência.
  */
 async function marcosDosLeads(supabase: Admin, leadIds: string[]): Promise<Map<string, string>> {
@@ -150,9 +150,10 @@ async function marcosDosLeads(supabase: Admin, leadIds: string[]): Promise<Map<s
   }
 
   for (const lote of emLotes(leadIds)) {
-    const [{ data: leads }, { data: conversas }] = await Promise.all([
+    const [{ data: leads }, { data: conversas }, { data: tarefas }] = await Promise.all([
       supabase.from('leads').select('id, stage_changed_at, created_at').in('id', lote),
       supabase.from('wa_conversations').select('lead_id, last_message_at').in('lead_id', lote),
+      supabase.from('lead_tasks').select('lead_id, updated_at').in('lead_id', lote),
     ])
     for (const lead of leads ?? []) {
       maisRecente(lead.id as string, lead.created_at as string)
@@ -160,6 +161,9 @@ async function marcosDosLeads(supabase: Admin, leadIds: string[]): Promise<Map<s
     }
     for (const conversa of conversas ?? []) {
       maisRecente(conversa.lead_id as string, conversa.last_message_at as string | null)
+    }
+    for (const tarefa of tarefas ?? []) {
+      maisRecente(tarefa.lead_id as string, tarefa.updated_at as string | null)
     }
   }
   return marcos

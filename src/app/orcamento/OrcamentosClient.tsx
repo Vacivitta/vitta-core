@@ -4,6 +4,7 @@ import { useState, useMemo, useEffect } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import type { Profile, Product, QuoteTemplate, QuoteStatus, UnitPaymentFees } from '@/types/database'
 import { QUOTE_STATUS_LABELS } from '@/types/database'
+import { STATUS_DA_EQUIPE } from '@/lib/orcamento/status'
 import EnviarOrcamentoDialog from '@/components/orcamento/EnviarOrcamentoDialog'
 import QuoteModal, { StatusBadge, StatCard, type PatientOption, type QuoteRow } from '@/components/orcamento/QuoteModal'
 
@@ -121,11 +122,18 @@ export default function OrcamentosClient({
     setQuotes(prev => prev.filter(x => x.id !== q.id))
   }
 
+  // O paciente responde no WhatsApp e a equipe registra aqui (decisão de
+  // 11/12/2026). Aceito e recusado podem ser desfeitos escolhendo outro status.
   async function handleStatusChange(q: QuoteRow, novoStatus: QuoteStatus) {
+    let motivo: string | null = null
+    if (novoStatus === 'recusado') {
+      motivo = window.prompt('Motivo da recusa:')?.trim() || null
+      if (!motivo) return
+    }
     const res = await fetch('/api/orcamento/respond', {
       method:  'POST',
       headers: { 'Content-Type': 'application/json' },
-      body:    JSON.stringify({ quote_id: q.id, status: novoStatus }),
+      body:    JSON.stringify({ quote_id: q.id, status: novoStatus, motivo }),
     })
     if (!res.ok) {
       const err = await res.json().catch(() => ({}))
@@ -133,6 +141,22 @@ export default function OrcamentosClient({
       return
     }
     setQuotes(prev => prev.map(x => x.id === q.id ? { ...x, status: novoStatus } : x))
+  }
+
+  // Mesmo link (mesmo token): o orçamento expirado volta ao status de antes
+  async function handleEstenderValidade(q: QuoteRow) {
+    const resposta = window.prompt('Estender a validade por quantos dias, a partir de hoje?', '7')
+    if (resposta === null) return
+    const dias = Number(resposta)
+    if (!Number.isInteger(dias) || dias < 1 || dias > 90) { alert('Informe de 1 a 90 dias.'); return }
+    const res = await fetch('/api/orcamento/validade', {
+      method:  'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body:    JSON.stringify({ quote_id: q.id, dias }),
+    })
+    const j = await res.json().catch(() => ({}))
+    if (!res.ok) { alert(j.error || 'Erro ao estender a validade'); return }
+    setQuotes(prev => prev.map(x => x.id === q.id ? { ...x, validade_ate: j.validade_ate, status: j.status } : x))
   }
 
   async function handleCopyLink(q: QuoteRow) {
@@ -312,9 +336,15 @@ export default function OrcamentosClient({
                       className="text-[11px] font-bold px-2 py-1 rounded-full border-0 cursor-pointer"
                       style={STATUS_CSS[q.status]}
                     >
-                      {(Object.keys(QUOTE_STATUS_LABELS) as QuoteStatus[]).map(s => (
-                        <option key={s} value={s}>{QUOTE_STATUS_LABELS[s]}</option>
-                      ))}
+                      {/* O status atual aparece mesmo quando não é da equipe (visualizado vem
+                          da página do paciente; expirado, do cron) */}
+                      {(Object.keys(QUOTE_STATUS_LABELS) as QuoteStatus[])
+                        .filter(s => s === q.status || (STATUS_DA_EQUIPE as readonly string[]).includes(s))
+                        .map(s => (
+                          <option key={s} value={s} disabled={s === q.status && !(STATUS_DA_EQUIPE as readonly string[]).includes(s)}>
+                            {QUOTE_STATUS_LABELS[s]}
+                          </option>
+                        ))}
                     </select>
                   </td>
                   <td className="px-4 py-3.5 text-right">
@@ -340,8 +370,20 @@ export default function OrcamentosClient({
                       const vencido = diff < 0
                       const proximo = diff >= 0 && diff <= 1
                       return (
-                        <span style={{ fontSize: '12px', fontWeight: vencido || proximo ? 700 : 400, color: vencido ? '#C05B3A' : proximo ? '#D97706' : '#9AA79C' }}>
-                          {fmtDate(q.validade_ate)}
+                        <span className="inline-flex items-center gap-1.5">
+                          <span style={{ fontSize: '12px', fontWeight: vencido || proximo ? 700 : 400, color: vencido ? '#C05B3A' : proximo ? '#D97706' : '#9AA79C' }}>
+                            {fmtDate(q.validade_ate)}
+                          </span>
+                          {(vencido || proximo || q.status === 'expirado') && (
+                            <button
+                              onClick={() => handleEstenderValidade(q)}
+                              title="Estender a validade (o link continua o mesmo)"
+                              className="text-[11px] font-bold underline"
+                              style={{ color: '#3E9849' }}
+                            >
+                              Estender
+                            </button>
+                          )}
                         </span>
                       )
                     })() : <span style={{ fontSize: '12px', color: '#9AA79C' }}>—</span>}

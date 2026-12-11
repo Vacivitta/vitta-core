@@ -20,15 +20,15 @@ const DRY_RUN = process.argv.includes('--dry-run')
 async function main() {
   const base = join(__dirname, '..')
 
-  const catalogoSrc = join(base, 'public', 'orcamento-online', 'data', 'catalogo-vacinas.json')
-  const unidadesSrc = join(base, 'public', 'orcamento-online', 'data', 'unidades.json')
+  const catalogoSrc = join(base, 'scripts', 'orcamento-online', 'catalogo-vacinas.json')
+  const unidadesSrc = join(base, 'scripts', 'orcamento-online', 'unidades.json')
 
   if (!existsSync(catalogoSrc)) {
-    console.error('❌ Não encontrei public/orcamento-online/data/catalogo-vacinas.json')
+    console.error('❌ Não encontrei scripts/orcamento-online/catalogo-vacinas.json')
     process.exit(1)
   }
   if (!existsSync(unidadesSrc)) {
-    console.error('❌ Não encontrei public/orcamento-online/data/unidades.json')
+    console.error('❌ Não encontrei scripts/orcamento-online/unidades.json')
     process.exit(1)
   }
 
