@@ -1,5 +1,5 @@
 /**
- * Contatos por campanha: o que cada campanha de marketing trouxe no período.
+ * Marketing: o que cada campanha de marketing trouxe no período.
  * Lê com a sessão do usuário (RLS por unidade); não usa o service-role.
  */
 import { redirect } from 'next/navigation'
@@ -11,7 +11,7 @@ import {
 } from '@/lib/campanhas/contatos'
 import ContatosPorCampanhaClient from './ContatosPorCampanhaClient'
 
-export const metadata = { title: 'Contatos por campanha — VittaDesk' }
+export const metadata = { title: 'Marketing — VittaDesk' }
 
 // Teto de contatos listados por período; acima disso a contagem continua certa
 // pelo total, mas a lista de nomes fica truncada.
