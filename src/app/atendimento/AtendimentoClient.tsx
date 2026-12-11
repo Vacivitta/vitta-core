@@ -29,6 +29,7 @@ import Link from 'next/link'
 import { corDoAutor, nomeDaConversa, participantesDoGrupo, telefoneDoParticipante, type Participante } from '@/lib/grupos'
 import { precisaConfirmarResposta, rotuloRespondendoComo, type ConexaoDaCaixa, type UnidadeDaCaixa } from '@/lib/unidades'
 import { useProfile } from '@/context/ProfileContext'
+import type { Anuncio } from '@/lib/campanhas/anuncio'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -47,7 +48,7 @@ interface WaConversation {
   profile_picture_url?: string | null
   last_message_content?: string | null
   last_message_direction?: 'inbound' | 'outbound' | null
-  lead?: { nome: string; sobrenome: string | null } | null
+  lead?: { nome: string; sobrenome: string | null; campanha?: { nome: string } | null } | null
   /** Migração 148: a pessoa da conversa (5b: o nome vem daqui) */
   contato_id?: string | null
   contato?: { nome: string; sobrenome: string | null } | null
@@ -62,6 +63,8 @@ interface WaMessage {
   reply_to_wa_message_id?: string | null
   /** Migração 145: quem escreveu no grupo */
   autor_telefone?: string | null; autor_nome?: string | null
+  /** Migração 173: o anúncio da Meta que abriu a conversa */
+  anuncio?: Anuncio | null
 }
 
 interface WaNote {
@@ -87,6 +90,8 @@ interface LeadDetail {
   valorAceito:  number | null
   stageEntryAt: string | null
   contacts:     LeadContact[]
+  /** Campanha de marketing que trouxe o negócio (173) */
+  campanha:     string | null
 }
 
 interface Props {
@@ -485,7 +490,7 @@ export default function AtendimentoClient({ funnels, profiles, currentUser, init
   const loadConversations = useCallback(async () => {
     const { data, error } = await supabase
       .from('wa_conversations')
-      .select('id,wa_phone,wa_contact_name,status,unread_count,last_message_at,lead_id,assigned_to,queue_id,unit_id,conexao_id,tipo,profile_picture_url,last_message_content,last_message_direction,lead:leads(nome,sobrenome),contato_id,contato:contatos(nome,sobrenome),tags:wa_conversation_tags(tag:wa_tags(id,name,color))')
+      .select('id,wa_phone,wa_contact_name,status,unread_count,last_message_at,lead_id,assigned_to,queue_id,unit_id,conexao_id,tipo,profile_picture_url,last_message_content,last_message_direction,lead:leads(nome,sobrenome,campanha:campanhas!leads_campanha_id_fkey(nome)),contato_id,contato:contatos(nome,sobrenome),tags:wa_conversation_tags(tag:wa_tags(id,name,color))')
       .in('unit_id', idsDaCaixa)
       .order('last_message_at', { ascending: false, nullsFirst: false }).limit(150)
     if (error) console.error('[loadConversations] erro:', error.message)
@@ -522,7 +527,7 @@ export default function AtendimentoClient({ funnels, profiles, currentUser, init
     setMsgsLoaded(false); setChatItems([]); setReplyTo(null)
     void Promise.all([
       supabase.from('wa_messages')
-        .select('id,wa_message_id,direction,type,content,media_url,media_mime_type,template_name,status,created_at,sent_by,reply_to_wa_message_id,autor_telefone,autor_nome')
+        .select('id,wa_message_id,direction,type,content,media_url,media_mime_type,template_name,status,created_at,sent_by,reply_to_wa_message_id,autor_telefone,autor_nome,anuncio')
         // As 200 mais RECENTES (antes vinham as 200 mais antigas e as novas ficavam de fora)
         .eq('conversation_id', selectedConv.id).order('created_at', { ascending: false }).limit(200),
       supabase.from('wa_internal_notes').select('id,content,author_id,created_at')
@@ -553,7 +558,7 @@ export default function AtendimentoClient({ funnels, profiles, currentUser, init
   async function loadLeadDetail(leadId: string) {
     setLoadingLead(true)
     const [{ data: lead }, { data: notes }, { data: tasks }, { data: quotes }, { data: aceito }, { data: stageHistory }] = await Promise.all([
-      supabase.from('leads').select('*').eq('id', leadId).single(),
+      supabase.from('leads').select('*, campanha:campanhas!leads_campanha_id_fkey(nome)').eq('id', leadId).single(),
       supabase.from('lead_notes').select('conteudo').eq('lead_id', leadId).order('created_at', { ascending: false }).limit(1),
       supabase.from('lead_tasks').select('*').eq('lead_id', leadId).eq('concluida', false).order('data_limite', { nullsFirst: false }),
       supabase.from('quotes').select('id,status,total_calculado,criado_em,quote_items(quantidade,nome_snapshot)').eq('lead_id', leadId).order('criado_em', { ascending: false }).limit(1),
@@ -581,6 +586,7 @@ export default function AtendimentoClient({ funnels, profiles, currentUser, init
       valorAceito:  aceito?.[0]?.total_calculado ?? null,
       stageEntryAt: stageHistory?.[0]?.criado_em ?? null,
       contacts:     contatoId ? dependentesDoContato(pessoas, contatoId, leadId) : [],
+      campanha:     (lead as { campanha?: { nome: string } | null }).campanha?.nome ?? null,
     })
     setLoadingLead(false)
   }
@@ -1032,7 +1038,9 @@ export default function AtendimentoClient({ funnels, profiles, currentUser, init
                     if (item.kind === 'message' && item.message?.type === 'reaction') return null
                     if (item.kind === 'message') {
                       const reactions = item.message?.wa_message_id ? reactionsByWaId.get(item.message.wa_message_id) : undefined
-                      return <ChatBubble key={item.id} msg={item.message!} unitId={selectedConv?.unit_id ?? null} onReply={setReplyTo} quotedMsg={item.message!.reply_to_wa_message_id ? msgByWaId.get(item.message!.reply_to_wa_message_id) ?? null : null} reactions={reactions} />
+                      const cartao = item.message?.anuncio ? <CartaoAnuncio anuncio={item.message.anuncio} /> : null
+                      const bolha = <ChatBubble key={item.id} msg={item.message!} unitId={selectedConv?.unit_id ?? null} onReply={setReplyTo} quotedMsg={item.message!.reply_to_wa_message_id ? msgByWaId.get(item.message!.reply_to_wa_message_id) ?? null : null} reactions={reactions} />
+                      return cartao ? <div key={item.id} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>{cartao}{bolha}</div> : bolha
                     }
                     return <InternalNoteBubble key={item.id} note={item.note!} />
                   })
@@ -1624,9 +1632,10 @@ function ConvList({ convs, loaded, selected, onSelect, unidades, filterUnit, onF
                   </span>
                   {conv.unread_count > 0 && <span style={{ background: '#3E9849', color: '#fff', fontSize: 10, fontWeight: 700, borderRadius: 99, padding: '1px 6px', flexShrink: 0 }}>{conv.unread_count}</span>}
                 </div>
-                {(unidade || (conv.tags ?? []).length > 0) && (
+                {(unidade || conv.lead?.campanha || (conv.tags ?? []).length > 0) && (
                   <div style={{ display: 'flex', gap: 3, flexWrap: 'wrap', marginTop: 4 }}>
                     {unidade && <SeloUnidade unidade={unidade} />}
+                    {conv.lead?.campanha && <SeloCampanha nome={conv.lead.campanha.nome} />}
                     {(conv.tags ?? []).map(({ tag }) => (
                       <span key={tag.id} style={{ fontSize: 9, fontWeight: 700, padding: '1px 6px', borderRadius: 99, background: tag.color + '22', color: tag.color, border: `1px solid ${tag.color}44`, letterSpacing: '0.02em' }}>
                         {tag.name}
@@ -1817,6 +1826,47 @@ function ChatHeader({ conv, profiles, queues, onStatusChange, onAssignAgent, onA
 }
 
 // ── DateSeparator ─────────────────────────────────────────────────────────────
+
+/** Campanha de marketing que trouxe o negócio (173). */
+function SeloCampanha({ nome, grande }: { nome: string; grande?: boolean }) {
+  return (
+    <span title={`Veio da campanha ${nome}`} style={{
+      fontSize: grande ? 10 : 9, fontWeight: 800, padding: grande ? '2.5px 9px' : '1px 6px', borderRadius: 99,
+      background: '#EDE9FE', color: '#6D28D9', maxWidth: grande ? 220 : 140,
+      overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+    }}>
+      📣 {nome}
+    </span>
+  )
+}
+
+/** O anúncio da Meta que abriu a conversa, antes da mensagem que veio com ele (173). */
+function CartaoAnuncio({ anuncio }: { anuncio: Anuncio }) {
+  return (
+    <div style={{ alignSelf: 'center', width: '100%', maxWidth: 380, margin: '6px 0', background: '#fff', border: '1px solid #DDD6FE', borderRadius: 14, overflow: 'hidden', boxShadow: '0 1px 2px rgba(37,64,44,0.06)' }}>
+      <div style={{ padding: '6px 12px', background: '#F5F3FF', fontSize: 10.5, fontWeight: 800, letterSpacing: '0.6px', textTransform: 'uppercase', color: '#6D28D9' }}>
+        📣 Veio de um {anuncio.tipo === 'post' ? 'post impulsionado' : 'anúncio'}
+      </div>
+      <div style={{ display: 'flex', gap: 10, padding: 12 }}>
+        {anuncio.imagem && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={anuncio.imagem} alt="" referrerPolicy="no-referrer" style={{ width: 56, height: 56, borderRadius: 8, objectFit: 'cover', flexShrink: 0, background: '#F6F4EC' }}
+            onError={e => { e.currentTarget.style.display = 'none' }} />
+        )}
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <p style={{ margin: 0, fontSize: 13, fontWeight: 800, color: '#25402C' }}>{anuncio.titulo ?? 'Anúncio da Meta'}</p>
+          {anuncio.texto && (
+            <p style={{ margin: '3px 0 0', fontSize: 11.5, color: '#71856F', display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{anuncio.texto}</p>
+          )}
+          <div style={{ display: 'flex', gap: 10, marginTop: 6, fontSize: 11, fontWeight: 700 }}>
+            {anuncio.url && <a href={anuncio.url} target="_blank" rel="noopener noreferrer" style={{ color: '#6D28D9', textDecoration: 'none' }}>Ver anúncio ↗</a>}
+            {anuncio.id && <span style={{ color: '#9AA79C' }}>id {anuncio.id}</span>}
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
 
 function DateSeparator({ label }: { label: string }) {
   return (
@@ -2022,6 +2072,7 @@ function LeadContextView({ detail, conv, onOpen, onUnlink, onCreateQuote, onSche
               {lead.stage_nome}
             </span>
           )}
+          {detail.campanha && <SeloCampanha nome={detail.campanha} grande />}
           {lead.responsavel_nome && (
             <span style={{ fontSize: 10, fontWeight: 800, padding: '2.5px 9px', borderRadius: 999, background: '#E8F4E6', color: '#25402C' }}>
               {lead.responsavel_nome}

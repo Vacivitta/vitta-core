@@ -5,6 +5,7 @@ import { runAutoAssign }            from '../auto-assign/route'
 import { isValidVerifyToken }       from '@/lib/whatsapp/credentials'
 import { runWaAutomation }          from '@/lib/whatsapp/automation'
 import { despacharEvento }          from '@/lib/automacoes-v2'
+import { anuncioDaMensagem, atribuirAnuncio } from '@/lib/campanhas/anuncio'
 import { buscarConversaPorTelefone, buscarLeadPorTelefone } from '@/lib/whatsapp/telefone'
 import { formatarTelefone, normalizarWaPhone, variantesTelefone } from '@/lib/telefone'
 import { resumoErro } from '@/lib/log-seguro'
@@ -241,6 +242,8 @@ async function handleInboundMessage(value: WAValue, msg: WAMessage) {
 
   // 2. Inserir mensagem — retorna id somente se for nova (duplicatas ignoradas)
   const content = extractContent(msg)
+  // Veio de um anúncio "Enviar mensagem" da Meta? (migração 173)
+  const anuncio = anuncioDaMensagem(msg.referral)
 
   // 2b. Download de mídia para Supabase Storage (URLs do Meta expiram em ~30 dias)
   let persistedMediaUrl = content.mediaId
@@ -263,6 +266,7 @@ async function handleInboundMessage(value: WAValue, msg: WAMessage) {
         media_mime_type: content.mimeType,
         status:          'delivered',
         reply_to_wa_message_id: msg.type === 'reaction' ? (msg.reaction?.message_id ?? null) : (msg.context?.id ?? null),
+        anuncio,
       },
       { onConflict: 'wa_message_id', ignoreDuplicates: true }
     )
@@ -304,7 +308,7 @@ async function handleInboundMessage(value: WAValue, msg: WAMessage) {
     // Lead já existia — marcar opt-out agora
     const { data: leadBefore } = await supabase
       .from('leads')
-      .select('wa_optout_at, campanha_id')
+      .select('wa_optout_at, disparo_id')
       .eq('id', conv.lead_id)
       .single()
 
@@ -314,15 +318,15 @@ async function handleInboundMessage(value: WAValue, msg: WAMessage) {
         .update({ wa_optout_at: new Date().toISOString() })
         .eq('id', conv.lead_id)
 
-      if (leadBefore?.campanha_id) {
+      if (leadBefore?.disparo_id) {
         await supabase
           .from('wa_campaign_recipients')
           .update({ status: 'skipped', error_msg: 'opt-out recebido' })
-          .eq('campaign_id', leadBefore.campanha_id)
+          .eq('campaign_id', leadBefore.disparo_id)
           .eq('lead_id', conv.lead_id)
           .in('status', ['sent', 'delivered', 'read'])
 
-        await refreshCampaignCounters(supabase, leadBefore.campanha_id)
+        await refreshCampaignCounters(supabase, leadBefore.disparo_id)
       }
     }
   }
@@ -378,9 +382,9 @@ async function handleInboundMessage(value: WAValue, msg: WAMessage) {
         status: 'replied', replied_at: new Date().toISOString(),
       }).eq('id', recip.id)
       await supabase.from('leads')
-        .update({ campanha_id: recip.campaign_id })
+        .update({ disparo_id: recip.campaign_id })
         .eq('id', resolvedLeadId)
-        .is('campanha_id', null)
+        .is('disparo_id', null)
       await refreshCampaignCounters(supabase, recip.campaign_id)
     }
   } else {
@@ -410,7 +414,7 @@ async function handleInboundMessage(value: WAValue, msg: WAMessage) {
           funnel_id:   defaultStage.funnel_id,
           stage_id:    defaultStage.stage_id,
           wa_optin_at: new Date().toISOString(),
-          campanha_id: xlsRecip.campaign_id,
+          disparo_id:  xlsRecip.campaign_id,
         }).select('id').single()
 
         if (newLead) {
@@ -425,6 +429,18 @@ async function handleInboundMessage(value: WAValue, msg: WAMessage) {
           await refreshCampaignCounters(supabase, xlsRecip.campaign_id)
         }
       }
+    }
+  }
+
+  // 4b2. Anúncio: liga o negócio da conversa à campanha do anúncio (migração 173).
+  // Roda também em reenvios da Meta: a atribuição é idempotente.
+  if (anuncio) {
+    try {
+      const { data: daConversa } = await supabase
+        .from('wa_conversations').select('lead_id').eq('id', conv.id).maybeSingle()
+      if (daConversa?.lead_id) await atribuirAnuncio(supabase, unitId, daConversa.lead_id, anuncio)
+    } catch (e) {
+      console.error('[WA webhook] atribuição do anúncio falhou:', e)
     }
   }
 
@@ -893,6 +909,8 @@ interface WAMessage {
   sticker?:  { id: string; mime_type: string }
   reaction?: { message_id: string; emoji: string }
   context?:  { id?: string; from?: string }
+  /** Anúncio click-to-WhatsApp da Meta que abriu a conversa */
+  referral?: Record<string, unknown>
 }
 interface WAStatus {
   id: string; status: string; timestamp: string
