@@ -85,7 +85,7 @@ export async function enviarOrcamentoWhatsapp(quoteId: string, legenda: string):
     const r = await fetch('/api/orcamento/respond', {
       method:  'POST',
       headers: { 'Content-Type': 'application/json' },
-      body:    JSON.stringify({ token: quote.token_publico, status: 'enviado' }),
+      body:    JSON.stringify({ quote_id: quote.id, status: 'enviado' }),
     })
     if (r.ok) return 'enviado'
   }
