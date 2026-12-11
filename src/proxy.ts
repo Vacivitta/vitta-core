@@ -15,6 +15,7 @@ const PUBLIC_PATHS = [
   '/api/automacoes-v2/executar', // disparo de fluxo por outro sistema — a rota valida o CRON_SECRET
   '/api/automacoes-v2/webhook',  // entrada de fluxo com gatilho webhook — a rota valida o webhook_token
   '/api/whatsapp',
+  '/api/mcp/',                   // API de leitura por token de usuário — cada rota valida o token (src/lib/api/autenticar.ts)
   '/api/webhooks/entrada',       // entrada de leads de campanha — a rota valida WEBHOOK_ENTRADA_SECRET
 ]
 

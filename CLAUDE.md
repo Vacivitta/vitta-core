@@ -50,6 +50,20 @@ A lead's campaign comes from the UTM (`processarUTM`, `atribuirCampanha`) into `
 ### Agentes de IA (migration 160)
 Run only where the unit has the `IA_ATIVA` flag on (default off; turn on only after the LGPD opinion). The monitor (`src/lib/agentes/monitor/executar.ts`, cron `/api/cron/agentes-monitor`) reads the last messages of a conversation, sends them to the LLM with no patient or attendant name and no contact data, and skips (records as `pulado`) any conversation with health data. The pure rules are in `src/lib/agentes/monitor/regras.ts`: the LLM output is validated, an action outside the agent's configured ones is dropped, the level comes from the configuration, and `enviar_modelo`/`executar_fluxo` never run without approval. Every action of an agent runs through `executarAcaoDoAgente` (`src/lib/agentes/executar-acao.ts`) with origin `agente` or `agente_aprovado`. A suggestion is approved once (conditional update: pending and not expired); the cron expires the late ones. Executed actions keep the state before, so they can be undone once. Provider, model, daily cost limit (in the unit's timezone), interval and time window come from `ia_agentes.funcionamento`. The unit's AI key is stored encrypted (`IA_TOKEN_CHAVE`, `src/lib/cifra.ts`) and only the server reads it.
 
+### API de integração (V2.0-F, migration 170)
+`/api/mcp/*` is the API for other systems, documented in `docs/api/index.md`. It authenticates with a **user's** token (`api_tokens`: the database keeps only the SHA-256; the token belongs to a user and a unit). `autenticarApi` (`src/lib/api/autenticar.ts`) checks the token, that the user still belongs to the unit, and a limit of 120 calls per minute. It then builds a Supabase client with a 5-minute JWT of that user, signed with `SUPABASE_JWT_SECRET`, so RLS applies as on screen; every query also filters by the token's unit.
+
+Only gestor/admin create tokens. Tokens and outbound webhooks are managed in Configurações › Integrações, through `/api/integracoes/*`, which uses the admin client after checking the role.
+
+**Outbound webhooks.** `despacharEvento` enqueues a `webhook_entregas` row for every active webhook of the unit that subscribes to the event, with either engine. The body carries ids and status, never patient data (`corpoDoEvento`).
+
+The cron `v2-webhooks-saida` (`processarEntregas`, `src/lib/webhooks/fila.ts`):
+- claims deliveries with a conditional update;
+- checks the URL against the internal network on every send;
+- signs with HMAC (the secret is encrypted with `WEBHOOK_SAIDA_CHAVE`);
+- retries after 1, 5 and 30 minutes, then gives up and notifies the unit;
+- turns a webhook off after 20 failed deliveries in a row.
+
 ### Supabase clients
 | File | Usage |
 |------|-------|
