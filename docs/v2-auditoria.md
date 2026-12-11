@@ -81,7 +81,9 @@
     - o agente adotado nasce aprovado e com as instruções editáveis;
     - `aprovado_por` vem do body da requisição.
 14. **As notificações nunca são gravadas:** os nomes de coluna estão errados.
-15. **O atendente edita o conhecimento do agente** (as policies não exigem `is_gestor()`).
+15. ~~O atendente edita o conhecimento do agente~~ — **corrigido na revisão:** a policy passa por `ia_agentes`, que só o gestor vê; o atendente não lê nem grava.
+16. **A unidade com quem o modelo é compartilhado não lê o modelo**, só as versões. Uma policy direta entra em recursão com a policy de autor dos compartilhamentos.
+17. **Mesclar contatos quebra com a 160 e a 161 aplicadas**: `ia_sugestoes.lead_id` e `lead_campanhas.lead_id` não estão na lista de `mesclar_leads`, que recusa toda mesclagem (já acontece no Teste). Corrigido na PR 74.
 
 ### V2.0-C — Campanhas e Meta Conversions API
 
@@ -150,7 +152,7 @@ Cada etapa é uma PR, validada na unidade Teste. Itu e Salto não mudam até a v
 | # | Etapa | O que entra | Depende de |
 |---|-------|-------------|-----------|
 | 0 | Urgente | **PR 72** (orçamento). Aplicar a **157** em produção. Ligar a proteção de branch | aprovação para a 157 |
-| 1 | Base do banco | Restaurar a 159 e criar uma migração nova com CHECK de gatilhos completo, `gerar_webhook_token` corrigida, grants e policies (`unidade_configs`, conhecimento, ações, `unit_features` por rota do servidor), `buscar_campanha_por_utm` VOLATILE, 166 na ordem pós-restore, testes de banco que faltam, tipos | — |
+| 1 | Base do banco (**PR 74**) | Restaurar a 159 e criar uma migração nova com CHECK de gatilhos completo, `gerar_webhook_token` corrigida, grants e policies (`unidade_configs`, conhecimento, ações, `unit_features` por rota do servidor), `buscar_campanha_por_utm` VOLATILE, 166 na ordem pós-restore, testes de banco que faltam, tipos | — |
 | 2 | Motor A | Rota de eventos no servidor; um motor por unidade conforme a flag; origem e profundidade na cascata; ações novas pelas regras de `leads.ts`; webhook de entrada com cliente admin e lead da unidade; SSRF; cron único e com limite; lint e build (`--webpack` ou remover) | 1 |
 | 3 | Orçamento D | Visualizado por JS, expirado e extensão de validade, reenvio, status, desfazer status final pela equipe. Sem ação do paciente na página. Domínio próprio depois, com a Infra | PR 72 |
 | 4 | Campanhas C | Dashboard, payload correto da Meta com hash e consentimento, token cifrado, webhook de entrada seguro | 1, 2 |
