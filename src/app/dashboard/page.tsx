@@ -2,11 +2,13 @@ import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import { fetchAll } from '@/lib/supabase/fetch-all'
 import { motivoParaAgrupar } from '@/lib/status-lead'
-import { contatosNoPeriodo, montarPainelNegocios, type LeadNegocio } from '@/lib/dashboard/negocios'
+import { contatosNoPeriodo, montarPainelNegocios, ultimosMeses, valorGanhoPorMes, type LeadNegocio } from '@/lib/dashboard/negocios'
+import { FUSO_BR } from '@/lib/datas-br'
 import { janelaDoPeriodo, lerFiltros } from '@/lib/dashboard/filtros'
 import DashboardClient from './DashboardClient'
 import type { Profile, ResultadoEtapa, SalesGoal, StatusLead } from '@/types/database'
 import { buscarPerfil } from '@/lib/supabase/perfil'
+import { STATUS_ORCAMENTO_NO_VALOR } from '@/lib/valor-negocio'
 
 export const metadata = { title: 'Dashboard — VittaDesk' }
 
@@ -30,13 +32,8 @@ export default async function DashboardPage({ searchParams }: {
   const monthYear = new Date().toISOString().slice(0, 7)
   const todayISO  = new Date().toISOString().slice(0, 10)
 
-  await supabase
-    .from('quotes')
-    .update({ status: 'expirado' })
-    .eq('unit_id', unitId)
-    .in('status', ['rascunho', 'enviado', 'visualizado', 'em_negociacao'])
-    .not('validade_ate', 'is', null)
-    .lt('validade_ate', todayISO)
+  // Orçamento vencido é marcado pelo cron check-expiring (que avisa o motor
+  // V2); a tela só mostra o vencido. Abrir o dashboard não grava nada.
 
   const [
     { data: leadsRaw },
@@ -51,7 +48,8 @@ export default async function DashboardPage({ searchParams }: {
     { data: agentStatsRaw },
     { data: salesGoalsRaw },
     { data: stageHistoryRaw },
-    { data: aceitosRaw },
+    { data: valorOrcamentosRaw },
+    { data: negociacoesRaw },
   ] = await Promise.all([
     // Consultas que passam de 1000 linhas por unidade usam fetchAll (o Supabase corta em 1000)
     fetchAll((from, to) => supabase
@@ -125,13 +123,20 @@ export default async function DashboardPage({ searchParams }: {
       .order('criado_em')
       .order('id')
       .range(from, to)),
-    // Todos os aceitos (a consulta de quotes acima corta em 1000) para o valor ganho
+    // Valor do negócio (src/lib/valor-negocio.ts): os orçamentos ativos e a
+    // negociação de cada lead, todos (a consulta de quotes acima corta em 1000)
     fetchAll((from, to) => supabase
       .from('quotes')
       .select('id, lead_id, status, total_calculado, criado_em, aceito_em')
       .eq('unit_id', unitId)
-      .eq('status', 'aceito')
+      .in('status', [...STATUS_ORCAMENTO_NO_VALOR])
       .order('id')
+      .range(from, to)),
+    fetchAll((from, to) => supabase
+      .from('lead_negotiation')
+      .select('lead_id, valor_negociado, valor_proposta, lead:leads!inner(unit_id)')
+      .eq('lead.unit_id', unitId)
+      .order('lead_id')
       .range(from, to)),
   ])
 
@@ -171,6 +176,19 @@ export default async function DashboardPage({ searchParams }: {
     (!filtros.funilId || l.funnel_id === filtros.funilId) &&
     (!filtros.responsavelId || l.responsavel_id === filtros.responsavelId))
 
+  const negociacoes = (negociacoesRaw ?? []).map(n => ({
+    lead_id:         n.lead_id as string,
+    valor_negociado: n.valor_negociado as number | null,
+    valor_proposta:  n.valor_proposta as number | null,
+  }))
+  const orcamentosDoValor = (valorOrcamentosRaw ?? []).map(q => ({
+    lead_id:         q.lead_id as string | null,
+    status:          q.status as string,
+    total_calculado: q.total_calculado as number | null,
+    criado_em:       q.criado_em as string,
+    aceito_em:       q.aceito_em as string | null,
+  }))
+
   const negocios = montarPainelNegocios({
     leads:      leadsFiltrados,
     movimentos: (stageHistoryRaw ?? []).map(h => ({
@@ -182,15 +200,13 @@ export default async function DashboardPage({ searchParams }: {
     })),
     etapas:     stages,
     funis:      filtros.funilId ? funis.filter(f => f.id === filtros.funilId) : funis,
-    orcamentos: (aceitosRaw ?? []).map(q => ({
-      lead_id:         q.lead_id as string | null,
-      status:          q.status as string,
-      total_calculado: q.total_calculado as number | null,
-      criado_em:       q.criado_em as string,
-      aceito_em:       q.aceito_em as string | null,
-    })),
+    negociacoes,
+    orcamentos: orcamentosDoValor,
     janela,
   })
+
+  // Realizado do gráfico de metas: a unidade toda (sem o filtro de funil/responsável)
+  const ganhoPorMes = valorGanhoPorMes(leads, negociacoes, orcamentosDoValor, ultimosMeses(new Date(), 6, FUSO_BR), FUSO_BR)
 
   return (
     <DashboardClient
@@ -209,6 +225,7 @@ export default async function DashboardPage({ searchParams }: {
       queues={queuesRaw ?? []}
       agentStats={agentStatsRaw ?? []}
       todayISO={todayISO}
+      ganhoPorMes={ganhoPorMes}
       salesGoals={(salesGoalsRaw ?? []) as SalesGoal[]}
     />
   )

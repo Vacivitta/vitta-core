@@ -6,6 +6,7 @@ import { CSS } from '@dnd-kit/utilities'
 import type { LeadKanban, TipoTag } from '@/types/database'
 import { paraHorarioBR, partesBR } from '@/lib/datas-br'
 import { primeiraLetra } from '@/lib/texto'
+import { valorDoNegocio } from '@/lib/valor-negocio'
 
 /** tipo (migração 133): a tag de conversa aparece com borda tracejada para não se confundir com a do cliente */
 interface TagInfo { id: string; name: string; color: string; tipo?: TipoTag }
@@ -91,8 +92,7 @@ export default function LeadCard({ lead, onClick, unread = 0, tags, onMarkUnread
     ? new Date(lead.proxima_tarefa_data).getTime() < now
     : false
 
-  const orcVal = Number(lead.valor_orcamentos) || 0
-  const displayValue = lead.valor_negociado ?? lead.valor_proposta ?? (orcVal > 0 ? orcVal : null)
+  const displayValue = valorDoNegocio(lead.valor_negociado, lead.valor_proposta, lead.valor_orcamentos)
 
   const initials = `${primeiraLetra(lead.nome)}${primeiraLetra(lead.sobrenome)}`
   const timeInfo = lastMsgAt ? timeSince(lastMsgAt, now) : lead.stage_changed_at ? timeSince(lead.stage_changed_at, now) : null

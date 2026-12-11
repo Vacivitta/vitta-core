@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { ContextoExecucao } from './tipos.ts'
+import { STATUS_ORCAMENTO_NO_VALOR, somaOrcamentosAtivos, valorDoNegocio } from '../valor-negocio.ts'
 
 // ---------------------------------------------------------------------------
 // O que a engine sabe do lead quando um fluxo roda.
@@ -112,7 +113,7 @@ async function tarefasPendentes(supabase: SupabaseClient, leadId: string): Promi
   return count ?? 0
 }
 
-/** O valor do negócio: negociado, senão proposta, senão a soma dos orçamentos ativos. */
+/** O valor do negócio (src/lib/valor-negocio.ts): negociado, senão proposta, senão a soma dos orçamentos ativos. */
 async function valorDoLead(supabase: SupabaseClient, leadId: string): Promise<number | null> {
   const { data: negociacao } = await supabase
     .from('lead_negotiation')
@@ -120,21 +121,16 @@ async function valorDoLead(supabase: SupabaseClient, leadId: string): Promise<nu
     .eq('lead_id', leadId)
     .maybeSingle()
 
-  if (negociacao?.valor_negociado != null) return Number(negociacao.valor_negociado)
-  if (negociacao?.valor_proposta != null) return Number(negociacao.valor_proposta)
+  const semOrcamento = valorDoNegocio(negociacao?.valor_negociado, negociacao?.valor_proposta, null)
+  if (semOrcamento !== null) return semOrcamento
 
   const { data: orcamentos } = await supabase
     .from('quotes')
-    .select('total_calculado')
+    .select('status, total_calculado')
     .eq('lead_id', leadId)
-    .in('status', ['enviado', 'visualizado', 'em_negociacao', 'aceito'])
+    .in('status', [...STATUS_ORCAMENTO_NO_VALOR])
 
-  const soma = (orcamentos ?? []).reduce(
-    (total, orcamento) => total + Number(orcamento.total_calculado ?? 0),
-    0,
-  )
-
-  return soma > 0 ? soma : null
+  return valorDoNegocio(null, null, somaOrcamentosAtivos(orcamentos ?? []))
 }
 
 /** Os nomes das tags do lead (o catálogo é wa_tags). */

@@ -36,6 +36,8 @@ interface Props {
   agentStats:    AgentStatRow[]
   todayISO:      string
   salesGoals:    SalesGoal[]
+  /** Valor ganho por mês (regra única do valor do negócio), dos últimos 6 meses */
+  ganhoPorMes:   { mes: string; valor: number }[]
 }
 
 const PERIOD_LABELS: Record<Periodo, string> = { '7d': '7d', '30d': '30d', '90d': '90d', all: 'Tudo' }
@@ -165,8 +167,8 @@ function SecaoNegocios({ negocios, profiles, filtrado }: { negocios: PainelNegoc
         <Stat label="Abertos agora" value={ind.abertos} tooltip="Leads com status Aberto hoje, independente do período." />
         <Stat label="Taxa de ganho" value={pct(ind.taxaGanho)} color={corTaxa(ind.taxaGanho)} sub={`${ind.ganhos}/${ind.ganhos + ind.perdidos} fechados`} tooltip="Ganhos ÷ (ganhos + perdidos) no período. Abertos não entram." />
         <Stat label="Ciclo até ganho" value={ind.cicloMedioDias === null ? '—' : `${Math.round(ind.cicloMedioDias)}d`} sub={`média de ${ind.cicloBase} ganho${ind.cicloBase !== 1 ? 's' : ''}`} tooltip="Média de (ganho_em − created_at) dos ganhos do período que têm data de ganho." />
-        <Stat label="Valor ganho" value={valor.comOrcamento > 0 ? fmtBRL.format(valor.total) : '—'} color={VERDE_ESCURO}
-          sub={`${valor.comOrcamento} de ${valor.comOrcamento + valor.semOrcamento} com orçamento`}
+        <Stat label="Valor ganho" value={valor.comValor > 0 ? fmtBRL.format(valor.total) : '—'} color={VERDE_ESCURO}
+          sub={`${valor.comValor} de ${valor.comValor + valor.semValor} com valor`}
           tooltip="Soma do orçamento aceito mais recente vinculado a cada lead ganho no período. Ganhos sem orçamento aceito ficam fora da soma." />
       </div>
 
@@ -267,7 +269,7 @@ function SecaoNegocios({ negocios, profiles, filtrado }: { negocios: PainelNegoc
 
 // ─── Main ─────────────────────────────────────────────────────────────────────
 
-export default function DashboardClient({ currentUser, filtros, desdeISO, funis, negocios, contatos, quotes, tasks, conversations, messages, profiles, billing, queues, agentStats, todayISO, salesGoals: initialGoals }: Props) {
+export default function DashboardClient({ currentUser, filtros, desdeISO, funis, negocios, contatos, quotes, tasks, conversations, messages, profiles, billing, queues, agentStats, todayISO, salesGoals: initialGoals, ganhoPorMes }: Props) {
   const router = useRouter()
   const [navegando, startNavegacao] = useTransition()
   const period = filtros.periodo
@@ -330,7 +332,6 @@ export default function DashboardClient({ currentUser, filtros, desdeISO, funis,
     const totalRecusado  = recusados.reduce((s, q) => s + (q.total_calculado ?? 0), 0)
     const totalExpirado  = expirados.reduce((s, q) => s + (q.total_calculado ?? 0), 0)
     const totalAndamento = andamento.reduce((s, q) => s + (q.total_calculado ?? 0), 0)
-    const ticketMed = aceitos.length > 0 ? totalAceito / aceitos.length : 0
     const taxaConv  = enviados.length > 0 ? Math.round((aceitos.length / enviados.length) * 100) : 0
 
     const cycles: number[] = []
@@ -351,7 +352,7 @@ export default function DashboardClient({ currentUser, filtros, desdeISO, funis,
     }
     const principalMotivo = Object.entries(motivosMap).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null
 
-    return { leadsAtivos: contatos.ativos, novosLeads: contatos.novos, aceitos: aceitos.length, expirados: expirados.length, totalAceito, totalRecusado, totalExpirado, totalAndamento, ticketMedio: ticketMed, taxaConv, enviados: enviados.length, cicloMedio, principalMotivo }
+    return { leadsAtivos: contatos.ativos, novosLeads: contatos.novos, aceitos: aceitos.length, expirados: expirados.length, totalAceito, totalRecusado, totalExpirado, totalAndamento, taxaConv, enviados: enviados.length, cicloMedio, principalMotivo }
   }, [filteredQuotes, contatos])
 
   // ── Motivos recusa
@@ -389,19 +390,13 @@ export default function DashboardClient({ currentUser, filtros, desdeISO, funis,
   }, [messages, profiles, cut])
 
   // ── Ganho vs Meta
-  const ganhoVsMeta = useMemo(() => {
-    const months: { month: string; label: string; ganho: number; meta: number }[] = []
-    const now = new Date()
-    for (let i = 5; i >= 0; i--) {
-      const d = new Date(now.getFullYear(), now.getMonth() - i, 1)
-      const ms = d.toISOString().slice(0, 7)
-      const label = d.toLocaleDateString('pt-BR', { month: 'short' }).replace('.', '')
-      const ganho = quotes.filter(q => q.status === 'aceito' && q.aceito_em?.startsWith(ms)).reduce((s, q) => s + (q.total_calculado ?? 0), 0)
-      const goal = salesGoals.find(g => g.month.startsWith(ms))
-      months.push({ month: ms, label, ganho, meta: goal?.target ?? 0 })
-    }
-    return months
-  }, [quotes, salesGoals])
+  // Realizado = valor dos negócios ganhos no mês (o mesmo do "Valor ganho")
+  const ganhoVsMeta = useMemo(() => ganhoPorMes.map(({ mes, valor }) => {
+    const [ano, m] = mes.split('-').map(Number)
+    const label = new Date(Date.UTC(ano, m - 1, 15)).toLocaleDateString('pt-BR', { month: 'short', timeZone: 'UTC' }).replace('.', '')
+    const goal = salesGoals.find(g => g.month.startsWith(mes))
+    return { month: mes, label, ganho: valor, meta: goal?.target ?? 0 }
+  }), [ganhoPorMes, salesGoals])
 
   // ── Atendimento KPIs
   const atenKpis = useMemo(() => {
@@ -533,7 +528,7 @@ export default function DashboardClient({ currentUser, filtros, desdeISO, funis,
         <Section title="Comercial">
           <div className="grid grid-cols-4 gap-3 mb-3">
             <div style={{ ...card, background: '#f0faf1' }}>
-              <p style={{ fontSize: 9, fontWeight: 700, color: '#999', margin: 0, textTransform: 'uppercase' }}>Ganhos</p>
+              <p style={{ fontSize: 9, fontWeight: 700, color: '#999', margin: 0, textTransform: 'uppercase' }} title="Soma dos orçamentos aceitos criados no período. O valor dos negócios ganhos está em Negócios › Valor ganho.">Orçamentos aceitos</p>
               <p style={{ fontSize: 22, fontWeight: 800, color: '#2d7a36', margin: '1px 0 0', lineHeight: 1.1 }}>{kpis.totalAceito > 0 ? fmtBRL.format(kpis.totalAceito) : 'R$ 0'}</p>
               <p style={{ fontSize: 9, color: '#888', margin: '1px 0 0' }}>{kpis.aceitos} aceito{kpis.aceitos !== 1 ? 's' : ''}</p>
             </div>
@@ -554,7 +549,7 @@ export default function DashboardClient({ currentUser, filtros, desdeISO, funis,
             </div>
           </div>
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <Stat label="Ticket médio" value={kpis.ticketMedio > 0 ? fmtBRL.format(kpis.ticketMedio) : '—'} />
+            <Stat label="Ticket médio" value={negocios.valor.comValor > 0 ? fmtBRL.format(negocios.valor.total / negocios.valor.comValor) : '—'} tooltip="Valor ganho ÷ ganhos com valor (regra do card do funil)." />
             <Stat label="Taxa conversão" value={`${kpis.taxaConv}%`} color={kpis.taxaConv >= 50 ? '#2d7a36' : kpis.taxaConv >= 25 ? '#b5720e' : '#C05B3A'} sub={`${kpis.aceitos}/${kpis.enviados}`} />
             <Stat label="Motivo perda" value={kpis.principalMotivo ?? '—'} />
             <Stat label="Ciclo médio" value={kpis.cicloMedio !== null ? `${kpis.cicloMedio}d` : '—'} sub="criação → aceite" />
@@ -563,7 +558,6 @@ export default function DashboardClient({ currentUser, filtros, desdeISO, funis,
             <Stat label="Contatos ativos" value={kpis.leadsAtivos} sub={`+${kpis.novosLeads} período`} />
             <Stat label="Aceitos" value={kpis.aceitos} sub={`de ${kpis.enviados} enviados`} />
             <Stat label="Tarefas" value={taskStats.pending} sub={taskStats.overdue > 0 ? `${taskStats.overdue} vencida${taskStats.overdue > 1 ? 's' : ''}` : 'em dia'} color={taskStats.overdue > 0 ? '#C05B3A' : undefined} />
-            <Stat label="Receita total" value={kpis.totalAceito > 0 ? fmtBRL.format(kpis.totalAceito) : '—'} color="#2d7a36" />
           </div>
         </Section>
 

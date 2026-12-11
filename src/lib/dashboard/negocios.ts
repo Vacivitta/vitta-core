@@ -4,6 +4,8 @@
  * `montarPainelNegocios` e manda para o navegador só os agregados.
  */
 
+import { somaOrcamentosAtivos, valorDoNegocio } from '../valor-negocio.ts'
+
 export type StatusNegocio = 'aberto' | 'ganho' | 'perdido'
 export type ResultadoEtapaNegocio = 'ganho' | 'perdido' | null
 
@@ -39,6 +41,13 @@ export interface EtapaNegocio {
   cor:       string
   ordem:     number
   resultado: ResultadoEtapaNegocio
+}
+
+/** lead_negotiation: o valor que a equipe confirmou (negociado) ou propôs */
+export interface NegociacaoNegocio {
+  lead_id:         string
+  valor_negociado: number | null
+  valor_proposta:  number | null
 }
 
 export interface OrcamentoNegocio {
@@ -130,32 +139,78 @@ export function indicadores(leads: LeadNegocio[], janela: Janela): Indicadores {
 }
 
 export interface ValorGanho {
-  total:        number
-  comOrcamento: number
-  semOrcamento: number
+  total:    number
+  /** Ganhos com valor (negociado, proposta ou orçamentos ativos) */
+  comValor: number
+  semValor: number
 }
 
 /**
- * Valor dos ganhos: para cada lead ganho, o orçamento aceito mais recente
- * vinculado a ele (um negócio = um orçamento, para não somar recompras antigas).
- * Ganho sem orçamento aceito fica fora da soma e é contado à parte.
+ * Valor dos ganhos pela regra única do valor do negócio
+ * (src/lib/valor-negocio.ts): o negociado, senão a proposta, senão a soma
+ * dos orçamentos ativos do lead — o mesmo número do card do funil.
+ * Ganho sem nenhum dos três fica fora da soma e é contado à parte.
  */
-export function valorGanho(ganhos: LeadNegocio[], orcamentos: OrcamentoNegocio[]): ValorGanho {
-  const ultimoAceito = new Map<string, OrcamentoNegocio>()
+export function valorGanho(
+  ganhos: LeadNegocio[],
+  negociacoes: NegociacaoNegocio[],
+  orcamentos: OrcamentoNegocio[],
+): ValorGanho {
+  const ids = new Set(ganhos.map(l => l.id))
+  const negociacao = new Map(negociacoes.filter(n => ids.has(n.lead_id)).map(n => [n.lead_id, n]))
+  const orcamentosDoLead = new Map<string, OrcamentoNegocio[]>()
   for (const q of orcamentos) {
-    if (q.status !== 'aceito' || !q.lead_id) continue
-    const atual = ultimoAceito.get(q.lead_id)
-    if (!atual || ms(q.aceito_em ?? q.criado_em) > ms(atual.aceito_em ?? atual.criado_em)) ultimoAceito.set(q.lead_id, q)
+    if (!q.lead_id || !ids.has(q.lead_id)) continue
+    orcamentosDoLead.set(q.lead_id, [...(orcamentosDoLead.get(q.lead_id) ?? []), q])
   }
   let total = 0
-  let comOrcamento = 0
+  let comValor = 0
   for (const l of ganhos) {
-    const q = ultimoAceito.get(l.id)
-    if (!q) continue
-    comOrcamento++
-    total += q.total_calculado ?? 0
+    const n = negociacao.get(l.id)
+    const v = valorDoNegocio(n?.valor_negociado, n?.valor_proposta, somaOrcamentosAtivos(orcamentosDoLead.get(l.id) ?? []))
+    if (v === null) continue
+    comValor++
+    total += v
   }
-  return { total, comOrcamento, semOrcamento: ganhos.length - comOrcamento }
+  return { total, comValor, semValor: ganhos.length - comValor }
+}
+
+const MES = new Map<string, Intl.DateTimeFormat>()
+
+/** "AAAA-MM" do instante no fuso dado. */
+export function mesNoFuso(iso: string, fuso: string): string {
+  let f = MES.get(fuso)
+  if (!f) { f = new Intl.DateTimeFormat('en-CA', { timeZone: fuso, year: 'numeric', month: '2-digit' }); MES.set(fuso, f) }
+  return f.format(new Date(iso)).slice(0, 7)
+}
+
+/** Os últimos `n` meses ("AAAA-MM", do mais antigo ao atual) no fuso dado. */
+export function ultimosMeses(agora: Date, n: number, fuso: string): string[] {
+  const [ano, mes] = mesNoFuso(agora.toISOString(), fuso).split('-').map(Number)
+  return Array.from({ length: n }, (_, i) => {
+    const d = new Date(Date.UTC(ano, mes - 1 - (n - 1 - i), 1))
+    return d.toISOString().slice(0, 7)
+  })
+}
+
+/**
+ * Valor ganho em cada mês (pela data do ganho, no fuso dado), pela regra
+ * única do valor do negócio — o mesmo número do "Valor ganho" e do funil.
+ * É o realizado do gráfico de metas.
+ */
+export function valorGanhoPorMes(
+  leads: LeadNegocio[],
+  negociacoes: NegociacaoNegocio[],
+  orcamentos: OrcamentoNegocio[],
+  meses: string[],
+  fuso: string,
+): { mes: string; valor: number }[] {
+  const porMes = new Map<string, LeadNegocio[]>(meses.map(m => [m, []]))
+  for (const l of leads) {
+    if (l.status !== 'ganho' || !l.ganho_em) continue
+    porMes.get(mesNoFuso(l.ganho_em, fuso))?.push(l)
+  }
+  return meses.map(mes => ({ mes, valor: valorGanho(porMes.get(mes) ?? [], negociacoes, orcamentos).total }))
 }
 
 export interface Contagem { rotulo: string; total: number }
@@ -383,10 +438,11 @@ export function montarPainelNegocios(entrada: {
   movimentos: Movimento[]
   etapas:     EtapaNegocio[]
   funis:      { id: string; nome: string }[]
+  negociacoes: NegociacaoNegocio[]
   orcamentos: OrcamentoNegocio[]
   janela:     Janela
 }): PainelNegocios {
-  const { leads, etapas, funis, orcamentos, janela } = entrada
+  const { leads, etapas, funis, negociacoes, orcamentos, janela } = entrada
   const ids = new Set(leads.map(l => l.id))
   const movimentos = movimentosPorLead(entrada.movimentos.filter(m => ids.has(m.lead_id)))
   const porId = new Map(etapas.map(e => [e.id, e]))
@@ -400,7 +456,7 @@ export function montarPainelNegocios(entrada: {
 
   return {
     indicadores:     indicadores(leads, janela),
-    valor:           valorGanho(ganhos, orcamentos),
+    valor:           valorGanho(ganhos, negociacoes, orcamentos),
     perdasPorMotivo: perdasPorMotivo(leads, janela),
     perdasPorEtapa:  perdasPorEtapa(leads, movimentos, porId, janela),
     funis: funis.map(f => ({

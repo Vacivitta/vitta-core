@@ -1,4 +1,5 @@
 import type { LeadKanban } from '@/types/database'
+import { valorDoNegocio } from '../../lib/valor-negocio.ts'
 
 /** Critérios de ordenação dos cards dentro de cada coluna do funil. */
 export type KanbanSortMode =
@@ -52,9 +53,9 @@ function byNumber(a: number, b: number, dir: 'asc' | 'desc'): number {
   return dir === 'asc' ? a - b : b - a
 }
 
-/** Mesmo valor exibido no card: negociado → proposta → soma dos orçamentos. */
+/** Mesmo valor exibido no card (src/lib/valor-negocio.ts). */
 function leadValue(l: LeadKanban): number {
-  const v = l.valor_negociado ?? l.valor_proposta ?? (Number(l.valor_orcamentos) || 0)
+  const v = valorDoNegocio(l.valor_negociado, l.valor_proposta, l.valor_orcamentos) ?? 0
   return v > 0 ? v : NaN
 }
 

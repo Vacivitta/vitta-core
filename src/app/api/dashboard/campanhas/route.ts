@@ -41,7 +41,7 @@ export async function GET(req: NextRequest) {
 
   let leadsQuery = supabase
     .from('leads')
-    .select('id, campanha_id')
+    .select('id, campanha_id, status, negociacao:lead_negotiation(valor_negociado, valor_proposta)')
     .eq('unit_id', unitId)
     .not('campanha_id', 'is', null)
   if (desde) leadsQuery = leadsQuery.gte('created_at', desde)
@@ -61,9 +61,21 @@ export async function GET(req: NextRequest) {
     orcamentos.push(...(data ?? []))
   }
 
+  type Negociacao = { valor_negociado: number | null; valor_proposta: number | null }
+  const linhas = (leads ?? []).map(l => {
+    const n = (Array.isArray(l.negociacao) ? l.negociacao[0] : l.negociacao) as Negociacao | null | undefined
+    return {
+      id: l.id as string,
+      campanha_id: l.campanha_id as string,
+      status: l.status as string,
+      valor_negociado: n?.valor_negociado ?? null,
+      valor_proposta: n?.valor_proposta ?? null,
+    }
+  })
+
   const dados = agregarCampanhas(
     campanhas ?? [],
-    (leads ?? []) as { id: string; campanha_id: string }[],
+    linhas,
     orcamentos,
     { verReceita },
   )

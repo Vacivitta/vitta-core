@@ -1,5 +1,6 @@
 import type { CampoLead, CamposDoLead, StatusLead } from '@/types/database'
 import { formatarValor } from './campos.ts'
+import { somaOrcamentosAtivos, valorDoNegocio } from './valor-negocio.ts'
 
 // Exportação de leads para CSV (GET /api/leads/exportar): filtros da URL e
 // montagem das linhas. Regras puras, testadas em tests/exportacao.test.mjs.
@@ -67,7 +68,8 @@ export function urlExportacao(f: Partial<FiltrosExportacao>): string {
 
 export const SELECT_EXPORTACAO =
   'id, nome, sobrenome, telefone, email, origem, cidade, funnel_id, stage_id, status, motivo_perda_id, motivo_perda,'
-  + ' is_converted, responsavel_id, campos, created_at, arquivado, arquivado_motivo, contato:contatos(campos)'
+  + ' is_converted, responsavel_id, campos, created_at, arquivado, arquivado_motivo, contato:contatos(campos),'
+  + ' negociacao:lead_negotiation(valor_negociado, valor_proposta), orcamentos:quotes(status, total_calculado)'
 
 export interface LeadExportado {
   id:              string
@@ -90,6 +92,19 @@ export interface LeadExportado {
   created_at:      string
   arquivado:       boolean
   arquivado_motivo: string | null
+  /** Para o valor do negócio (src/lib/valor-negocio.ts); o PostgREST devolve objeto ou lista */
+  negociacao?:     { valor_negociado: number | null; valor_proposta: number | null }
+                   | { valor_negociado: number | null; valor_proposta: number | null }[] | null
+  orcamentos?:     { status: string; total_calculado: number | null }[] | null
+}
+
+const BRL = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' })
+
+/** O valor do negócio pela regra do card do funil, em reais; vazio se não há. */
+export function valorExportado(lead: LeadExportado): string {
+  const n = Array.isArray(lead.negociacao) ? lead.negociacao[0] : lead.negociacao
+  const v = valorDoNegocio(n?.valor_negociado, n?.valor_proposta, somaOrcamentosAtivos(lead.orcamentos ?? []))
+  return v === null ? '' : BRL.format(v)
 }
 
 export interface ContextoExportacao {
@@ -109,6 +124,7 @@ export function cabecalhoExportacao(campos: readonly CampoLead[]): string[] {
   return [
     'Nome', 'Telefone', 'E-mail', 'Origem', 'Cidade', 'Funil', 'Etapa', 'Status', 'Motivo de perda', 'Cliente',
     'Responsável', 'Tags do cliente', 'Tags das conversas', ...campos.map(c => c.rotulo), 'Criado em', 'Arquivado',
+    'Valor do negócio',
   ]
 }
 
@@ -147,5 +163,6 @@ export function linhaExportacao(lead: LeadExportado, ctx: ContextoExportacao): s
     ...ctx.campos.map(c => formatarValor(c, lead.campos?.[c.chave] ?? lead.contato?.campos?.[c.chave])),
     dataBR(lead.created_at),
     lead.arquivado ? (lead.arquivado_motivo?.trim() || 'Sim') : '',
+    valorExportado(lead),
   ]
 }
