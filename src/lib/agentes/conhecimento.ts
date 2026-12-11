@@ -165,6 +165,8 @@ const MAPA_ANONIMIZACAO: MapaAnonimizacao = {
   padroes: [
     { regex: /\b[\w.-]+@[\w.-]+\.\w{2,}\b/gi, marcador: '[EMAIL]' },
     { regex: /\+?\d{1,3}[\s.-]?\(?\d{2,3}\)?[\s.-]?\d{4,5}[\s.-]?\d{4}/g, marcador: '[TELEFONE]' },
+    // Formato nacional, sem o código do país: (11) 98765-4321, 11 3456-7890
+    { regex: /\(?\b\d{2}\)?[\s.-]?9?\d{4}[\s.-]?\d{4}\b/g, marcador: '[TELEFONE]' },
     { regex: /\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/g, marcador: '[CPF]' },
     { regex: /\b\d{11}\b/g, marcador: '[CPF]' },
     { regex: /\b\d{9,10}\b/g, marcador: '[TELEFONE]' },

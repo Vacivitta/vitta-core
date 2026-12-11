@@ -6,6 +6,7 @@
 // Chave por unidade, em tabela própria com valor criptografado (Opção B).
 
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { cifraDaChaveIA } from './chave'
 
 // ── Tipos ─────────────────────────────────────────────────────────────────────
 
@@ -78,7 +79,7 @@ export class ClienteIA {
 
   /**
    * Busca a chave de IA da unidade (criptografada no banco).
-   * A descriptografia acontece no servidor via env var IA_ENCRYPTION_KEY.
+   * Decifrada no servidor com IA_TOKEN_CHAVE (src/lib/agentes/chave.ts).
    */
   async buscarChave(unitId: string): Promise<string | null> {
     if (this.cacheChaves.has(unitId)) {
@@ -91,10 +92,11 @@ export class ClienteIA {
       .eq('unit_id', unitId)
       .single()
 
-    if (error || !data?.ia_api_key) return null
+    const chave = error ? null : cifraDaChaveIA.decifrar(data?.ia_api_key)
+    if (!chave) return null
 
-    this.cacheChaves.set(unitId, data.ia_api_key)
-    return data.ia_api_key
+    this.cacheChaves.set(unitId, chave)
+    return chave
   }
 
   /**
@@ -130,6 +132,7 @@ export class ClienteIA {
 
     const response = await fetch('https://api.openai.com/v1/chat/completions', {
       method: 'POST',
+      signal: AbortSignal.timeout(60_000),
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${apiKey}`,
@@ -147,7 +150,7 @@ export class ClienteIA {
 
     if (!response.ok) {
       const err = await response.text()
-      throw new Error(`OpenAI erro ${response.status}: ${err}`)
+      throw new Error(`OpenAI erro ${response.status}: ${err.slice(0, 300)}`)
     }
 
     const data = await response.json() as {
@@ -178,11 +181,11 @@ export class ClienteIA {
 
     const response = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
+      signal: AbortSignal.timeout(60_000),
       headers: {
         'Content-Type': 'application/json',
         'x-api-key': apiKey,
         'anthropic-version': '2023-06-01',
-        'anthropic-dangerous-direct-browser-access': 'true',
       },
       body: JSON.stringify({
         model: chamada.provedor.modelo,
@@ -197,7 +200,7 @@ export class ClienteIA {
 
     if (!response.ok) {
       const err = await response.text()
-      throw new Error(`Anthropic erro ${response.status}: ${err}`)
+      throw new Error(`Anthropic erro ${response.status}: ${err.slice(0, 300)}`)
     }
 
     const data = await response.json() as {
@@ -226,11 +229,13 @@ export class ClienteIA {
     const temperatura = chamada.temperatura ?? chamada.provedor.temperatura ?? 0.7
     const maxTokens = chamada.max_tokens ?? chamada.provedor.max_tokens ?? 1024
 
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${chamada.provedor.modelo}:generateContent?key=${apiKey}`
+    // A chave vai no cabeçalho, não na URL (que acaba em log)
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(chamada.provedor.modelo)}:generateContent`
 
     const response = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(60_000),
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
       body: JSON.stringify({
         contents: [{ parts: [{ text: chamada.user }] }],
         system_instruction: { parts: [{ text: chamada.system }] },
@@ -243,7 +248,7 @@ export class ClienteIA {
 
     if (!response.ok) {
       const err = await response.text()
-      throw new Error(`Google erro ${response.status}: ${err}`)
+      throw new Error(`Google erro ${response.status}: ${err.slice(0, 300)}`)
     }
 
     const data = await response.json() as {

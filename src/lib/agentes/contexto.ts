@@ -68,10 +68,10 @@ export interface RegraAtiva {
 
 export interface MensagemConversa {
   id: string
-  tipo: 'entrada' | 'saida'
-  corpo: string
-  criado_em: string
-  autor?: string | null
+  direction: 'inbound' | 'outbound' | string
+  type: string | null
+  content: string | null
+  created_at: string
 }
 
 // ── Montagem do contexto ──────────────────────────────────────────────────────
@@ -143,18 +143,21 @@ export async function montarContexto(
     '', // query vazia = retorna todos os ativos (top-k controlado dentro)
   )
 
-  // 8. Carregar o lead
+  // 8. Carregar o lead (da unidade do agente)
   const { data: lead } = await supabase
     .from('leads')
     .select('*')
     .eq('id', leadId)
-    .single()
+    .eq('unit_id', agenteTyped.unit_id)
+    .maybeSingle()
+  if (!lead) return null
 
   // 9. Carregar mensagens da conversa
   const mensagens = await carregarMensagens(
     supabase,
     conversationId,
     leadId,
+    agenteTyped.unit_id,
     limiteMensagens,
   )
 
@@ -217,46 +220,38 @@ function extrairRegras(funcionamento: Record<string, unknown>): RegraAtiva[] {
   return regras
 }
 
+/**
+ * As últimas mensagens da conversa, da mais antiga para a mais nova.
+ * wa_messages: direction ('inbound' | 'outbound'), content, type, created_at.
+ * Sem conversa informada, a mais recente do lead (wa_conversations.lead_id).
+ */
 async function carregarMensagens(
   supabase: SupabaseClient,
   conversationId: string | undefined,
   leadId: string,
+  unitId: string,
   limite: number,
 ): Promise<MensagemConversa[]> {
-  if (conversationId) {
+  let conversa = conversationId ?? null
+  if (!conversa) {
     const { data } = await supabase
-      .from('wa_messages')
-      .select('id, tipo, corpo, criado_em, de_ou_para')
-      .eq('conversation_id', conversationId)
-      .order('criado_em', { ascending: true })
-      .limit(limite)
-
-    if (data) {
-      return data.map(m => ({
-        id: m.id,
-        tipo: m.tipo === 'saida' ? 'saida' : 'entrada',
-        corpo: m.corpo,
-        criado_em: m.criado_em,
-        autor: m.de_ou_para,
-      }))
-    }
+      .from('wa_conversations')
+      .select('id')
+      .eq('lead_id', leadId)
+      .eq('unit_id', unitId)
+      .order('last_message_at', { ascending: false })
+      .limit(1)
+      .maybeSingle<{ id: string }>()
+    conversa = data?.id ?? null
   }
+  if (!conversa) return []
 
-  // Fallback: buscar mensagens pelo lead_id se não houver conversation_id
   const { data } = await supabase
     .from('wa_messages')
-    .select('id, tipo, corpo, criado_em, de_ou_para')
-    .eq('lead_id', leadId)
-    .order('criado_em', { ascending: true })
+    .select('id, direction, type, content, created_at')
+    .eq('conversation_id', conversa)
+    .order('created_at', { ascending: false })
     .limit(limite)
 
-  if (!data) return []
-
-  return data.map(m => ({
-    id: m.id,
-    tipo: m.tipo === 'saida' ? 'saida' : 'entrada',
-    corpo: m.corpo,
-    criado_em: m.criado_em,
-    autor: m.de_ou_para,
-  }))
+  return ((data ?? []) as MensagemConversa[]).reverse()
 }

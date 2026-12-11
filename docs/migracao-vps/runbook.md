@@ -740,6 +740,8 @@ Reversão: ver o cabeçalho da `157_agendamento.sql`.
 - `META_TOKEN_CHAVE`: chave de 32 bytes em hexadecimal (64 caracteres) que cifra o token da Meta de cada campanha
   (`src/lib/meta/token.ts`). Gerar uma por ambiente com `openssl rand -hex 32` e guardar no Coolify. Sem ela, a tela
   de campanhas não grava token (503). **Trocar a chave invalida os tokens já gravados**: o gestor precisa salvar de novo.
+- `IA_TOKEN_CHAVE`: mesma forma, cifra a chave de IA de cada unidade (`unidade_configs.ia_api_key`, `src/lib/agentes/chave.ts`).
+  Sem ela a tela de agentes não grava a chave. Trocar a chave invalida as chaves gravadas: o gestor salva de novo.
 - `WEBHOOK_ENTRADA_SECRET`: segredo de `/api/webhooks/entrada` (entrada de leads de campanha), longo e aleatório.
 - A flag `META_CONVERSOES_ATIVA` (`unit_features`, por unidade) começa desligada e só liga depois do parecer LGPD:
   com ela desligada nenhum evento vai para a fila da Meta.
