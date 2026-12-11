@@ -160,7 +160,7 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { href: '/dashboard',    label: 'Dashboard',    icon: <IcoDashboard /> },
-  { href: '/dashboard/campanhas', label: 'Métricas de Campanha', icon: <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg> },
+  { href: '/dashboard/campanhas', label: 'Contatos por campanha', icon: <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg> },
   { href: '/funil',        label: 'Funil',        icon: <IcoFunil /> },
   { href: '/atendimento',  label: 'Atendimento',  icon: <IcoAtendimento /> },
   { href: '/agenda',       label: 'Agenda',       icon: <IcoAgenda /> },
