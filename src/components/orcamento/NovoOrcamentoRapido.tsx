@@ -67,7 +67,7 @@ export default function NovoOrcamentoRapido({ leadId, onClose, onSaved }: Props)
   if (salvo && envioAberto && dados) {
     return (
       <EnviarOrcamentoDialog
-        quote={{ id: salvo.id, numero: salvo.numero, token_publico: salvo.token_publico, nome: salvo.paciente_nome || dados.lead.nome }}
+        quote={{ id: salvo.id, numero: salvo.numero, token_publico: salvo.token_publico, codigo: salvo.codigo, nome: salvo.paciente_nome || dados.lead.nome }}
         onClose={() => setEnvioAberto(false)}
         onEnviado={() => { setEnvioAberto(false); setEnviado(true) }}
       />

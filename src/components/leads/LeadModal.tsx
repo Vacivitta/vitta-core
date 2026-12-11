@@ -42,6 +42,7 @@ import { gravarPessoa } from '@/lib/contatos-gravacao'
 import { arquivadoForaDoFunil } from '@/lib/negocios'
 import type { Contato } from '@/types/database'
 import Link from 'next/link'
+import { linkDoOrcamento } from '@/lib/orcamento/link'
 
 interface Props {
   lead: LeadKanban | null
@@ -79,6 +80,7 @@ interface LeadQuote {
   total_calculado: number | null
   criado_em:       string
   token_publico:   string
+  codigo:          string | null
   paciente_nome:   string | null
 }
 
@@ -555,7 +557,7 @@ function LeadDrawer({
     const filter = `lead_id.eq.${lead.id}`
     supabase
       .from('quotes')
-      .select('id, numero, status, total_calculado, criado_em, token_publico, paciente_nome')
+      .select('id, numero, status, total_calculado, criado_em, token_publico, codigo, paciente_nome')
       .or(filter)
       .order('criado_em', { ascending: false })
       .then(({ data }) => {
@@ -1950,7 +1952,7 @@ function LeadDrawer({
               const fmtBRL = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' })
 
               async function handleCopyLink(q: LeadQuote) {
-                const url = `${window.location.origin}/orcamento/ver/${q.token_publico}`
+                const url = linkDoOrcamento(q)
                 if (q.status === 'rascunho') {
                   const r = await fetch('/api/orcamento/respond', {
                     method: 'POST',
@@ -1968,7 +1970,7 @@ function LeadDrawer({
                 <div className="space-y-3">
                   {envioQuote && (
                     <EnviarOrcamentoDialog
-                      quote={{ id: envioQuote.id, numero: envioQuote.numero, token_publico: envioQuote.token_publico, nome: envioQuote.paciente_nome || lead.nome }}
+                      quote={{ id: envioQuote.id, numero: envioQuote.numero, token_publico: envioQuote.token_publico, codigo: envioQuote.codigo, nome: envioQuote.paciente_nome || lead.nome }}
                       onClose={() => setEnvioQuote(null)}
                       onEnviado={novoStatus => {
                         const id = envioQuote.id

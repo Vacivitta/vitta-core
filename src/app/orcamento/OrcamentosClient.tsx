@@ -6,6 +6,7 @@ import type { Profile, Product, QuoteTemplate, QuoteStatus, UnitPaymentFees } fr
 import { QUOTE_STATUS_LABELS } from '@/types/database'
 import EnviarOrcamentoDialog from '@/components/orcamento/EnviarOrcamentoDialog'
 import QuoteModal, { StatusBadge, StatCard, type PatientOption, type QuoteRow } from '@/components/orcamento/QuoteModal'
+import { linkDoOrcamento } from '@/lib/orcamento/link'
 
 const STATUS_CSS: Record<string, React.CSSProperties> = {
   rascunho:      { background: 'var(--status-rascunho-bg)',     color: 'var(--status-rascunho-text)' },
@@ -136,7 +137,7 @@ export default function OrcamentosClient({
   }
 
   async function handleCopyLink(q: QuoteRow) {
-    const url = `${window.location.origin}/orcamento/ver/${q.token_publico}`
+    const url = linkDoOrcamento(q)
 
     if (q.status === 'rascunho') {
       const res = await fetch('/api/orcamento/respond', {
@@ -157,7 +158,7 @@ export default function OrcamentosClient({
   }
 
   function handleSendWhatsApp(q: QuoteRow) {
-    const url = `${window.location.origin}/orcamento/ver/${q.token_publico}`
+    const url = linkDoOrcamento(q)
     const nome = q.lead?.nome ? q.lead.nome.split(' ')[0] : (q.paciente_nome?.split(' ')[0] ?? '')
     const texto = encodeURIComponent(`Olá, ${nome}! Seu plano vacinal está pronto: ${url}`)
     const numero = q.lead?.telefone?.replace(/\D/g, '') ?? null
@@ -454,7 +455,7 @@ export default function OrcamentosClient({
 
       {envioQuote && (
         <EnviarOrcamentoDialog
-          quote={{ id: envioQuote.id, numero: envioQuote.numero, token_publico: envioQuote.token_publico, nome: envioQuote.paciente_nome || envioQuote.lead?.nome || '' }}
+          quote={{ id: envioQuote.id, numero: envioQuote.numero, token_publico: envioQuote.token_publico, codigo: envioQuote.codigo, nome: envioQuote.paciente_nome || envioQuote.lead?.nome || '' }}
           onClose={() => setEnvioQuote(null)}
           onEnviado={novoStatus => {
             const id = envioQuote.id

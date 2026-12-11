@@ -4,12 +4,15 @@ import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { QuoteStatus } from '@/types/database'
 import { enviarOrcamentoWhatsapp, legendaPadraoOrcamento } from '@/lib/orcamento/enviar-whatsapp'
+import { linkDoOrcamento } from '@/lib/orcamento/link'
 
 interface Props {
   quote: {
     id:            string
     numero:        number | null
     token_publico: string
+    /** Código do link curto (migração 172) */
+    codigo?:       string | null
     /** Nome usado na saudação do texto sugerido */
     nome:          string
   }
@@ -23,7 +26,7 @@ interface Props {
  * Renderiza no <body> acima do painel do lead e dos diálogos dele (z 70).
  */
 export default function EnviarOrcamentoDialog({ quote, onClose, onEnviado }: Props) {
-  const link = `${window.location.origin}/orcamento/ver/${quote.token_publico}`
+  const link = linkDoOrcamento(quote)
   const [texto,     setTexto]     = useState(() => legendaPadraoOrcamento(quote.numero, quote.nome, link))
   const [semTexto,  setSemTexto]  = useState(false)
   const [enviando,  setEnviando]  = useState(false)
