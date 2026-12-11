@@ -32,7 +32,7 @@ export default function ContatosPorCampanhaClient({ periodo, linhas, totalNovos,
 
   return (
     <div style={{ padding: '28px 32px', maxWidth: 1100, margin: '0 auto' }}>
-      <h1 style={{ fontSize: 22, fontWeight: 800, color: VERDE, margin: '0 0 4px' }}>Contatos por campanha</h1>
+      <h1 style={{ fontSize: 22, fontWeight: 800, color: VERDE, margin: '0 0 4px' }}>Marketing</h1>
       <p style={{ fontSize: 12.5, color: CINZA, margin: '0 0 18px' }}>
         Quantos contatos cada campanha de marketing trouxe: anúncios da Meta que abrem conversa e links com UTM.
         Envios em massa ficam em Disparos.
