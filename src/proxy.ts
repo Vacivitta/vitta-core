@@ -10,7 +10,8 @@ const PUBLIC_PATHS = [
   '/orcamento/ver',
 '/api/orcamento/check-expiring', // cron (pg_cron) — a rota valida o CRON_SECRET
   '/api/cron',                   // cron (pg_cron) — cada rota valida o CRON_SECRET
-  '/api/automacoes-v2',          // disparo manual de fluxo — a rota valida o CRON_SECRET
+  '/api/automacoes-v2/executar', // disparo de fluxo por outro sistema — a rota valida o CRON_SECRET
+  '/api/automacoes-v2/webhook',  // entrada de fluxo com gatilho webhook — a rota valida o webhook_token
   '/api/whatsapp',
   '/api/webhooks/entrada',       // entrada de leads de campanha — a rota valida WEBHOOK_ENTRADA_SECRET
 ]

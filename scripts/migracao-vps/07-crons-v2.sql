@@ -14,14 +14,16 @@ DECLARE app text := current_setting('mig.app'); secret text := current_setting('
   cmd text := $f$SELECT net.http_post(url := %L, headers := jsonb_build_object('Authorization', %L, 'Content-Type', 'application/json'), body := '{}'::jsonb)$f$;
   job text;
 BEGIN
-  FOREACH job IN ARRAY ARRAY['v2-automacoes-v2', 'v2-meta-eventos', 'v2-agentes-monitor'] LOOP
+  -- 'v2-automacoes-v2' é o nome antigo deste job; o runbook agenda 'automacoes-v2'.
+  -- Os dois saem, para o motor nunca rodar duas vezes por minuto.
+  FOREACH job IN ARRAY ARRAY['automacoes-v2', 'v2-automacoes-v2', 'v2-meta-eventos', 'v2-agentes-monitor'] LOOP
     IF EXISTS (SELECT 1 FROM cron.job WHERE jobname = job) THEN
       PERFORM cron.unschedule(job);
     END IF;
   END LOOP;
 
   -- Motor de automação V2: retoma aguardamentos, gatilhos de data e lead_verificado
-  PERFORM cron.schedule('v2-automacoes-v2', '* * * * *',
+  PERFORM cron.schedule('automacoes-v2', '* * * * *',
     format(cmd, app || '/api/cron/automacoes-v2', 'Bearer ' || secret));
 
   -- Fila da Meta Conversions API (backoff interno de 5min a 24h)

@@ -89,11 +89,11 @@ async function handler(req: NextRequest) {
         .update({ status: 'expirado' })
         .eq('id', q.id)
 
-      // Dispatch v2: orcamento_expirado
-      try {
+      // Motor V2: orcamento_expirado (orçamento sem lead não tem fluxo)
+      if (q.lead_id) try {
         await despacharEvento(supabase, {
           gatilho: 'orcamento_expirado',
-          lead_id: q.lead_id ?? '',
+          lead_id: q.lead_id,
           unit_id: q.unit_id,
           dados_extras: { quote_id: q.id, quote_numero: q.numero ?? null },
         })

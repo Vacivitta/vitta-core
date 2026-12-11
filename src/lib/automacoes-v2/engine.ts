@@ -47,6 +47,13 @@ export interface OpcoesExecucao {
   acoesAnteriores?: string[]
   /** Ações que já foram puladas antes da espera */
   pulados?: string[]
+  /**
+   * Chamado pelo cron para um candidato (verificação periódica, gatilho de
+   * data): se o lead está arquivado ou as condições não passam, sai sem
+   * gravar rastro. Sem isso, cada candidato gravaria uma linha "pulado" por
+   * minuto.
+   */
+  semRastroSeNaoPassar?: boolean
 }
 
 export async function executarFluxo(
@@ -61,6 +68,13 @@ export async function executarFluxo(
 
   if (profundidade > PROFUNDIDADE_MAXIMA) {
     return { ok: false, motivo: 'profundidade_maxima' }
+  }
+
+  if (opcoes.semRastroSeNaoPassar) {
+    if (contexto.lead?.arquivado) return { ok: false, motivo: 'arquivado' }
+    if (!avaliarCondicoes(definicao.condicoes ?? [], contexto)) {
+      return { ok: false, motivo: 'condicoes_nao_satisfeitas' }
+    }
   }
 
   const loopMax = definicao.config?.loop_max ?? LOOP_MAX_DEFAULT

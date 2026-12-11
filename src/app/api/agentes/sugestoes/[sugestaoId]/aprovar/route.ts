@@ -78,6 +78,9 @@ async function executarAcaoAprovada(
     unit_id: sugestao.unit_id,
     lead_id: sugestao.lead_id,
     conversation_id: null,
+    // Aprovada por uma pessoa, mas proposta pelo agente: a ação roda, e a
+    // cascata dela não manda mensagem ao paciente.
+    origem: 'agente_aprovado',
     dados_extras: { origem: 'sugestao_agente' },
   }
 

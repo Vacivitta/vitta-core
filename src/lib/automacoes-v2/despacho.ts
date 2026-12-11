@@ -1,8 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { isFlagAtiva } from '../feature-flags.ts'
 import { montarContexto } from './contexto.ts'
-import { executarFluxo } from './engine.ts'
-import type { AutomacaoFluxo, TriggerAutomacao } from './tipos.ts'
+import { executarFluxo, PROFUNDIDADE_MAXIMA } from './engine.ts'
+import type { AutomacaoFluxo, OrigemEvento, TriggerAutomacao } from './tipos.ts'
 
 // analisarConversa vem de @/lib/agentes/monitor/executar: import lazy para
 // evitar dependência circular (despacho → monitor → acoes → mover-etapa → despacho).
@@ -23,6 +23,14 @@ export interface EventoAutomacao {
   lead_id: string
   conversation_id?: string | null
   dados_extras?: Record<string, unknown>
+  /**
+   * Nível na cascata: 0 é o evento original; um evento causado por uma ação
+   * de fluxo chega com o nível do fluxo + 1. Passou de PROFUNDIDADE_MAXIMA,
+   * para.
+   */
+  profundidade?: number
+  /** Quem causou o evento (padrão: 'sistema') */
+  origem?: OrigemEvento
 }
 
 export interface ResultadoDespacho {
@@ -50,8 +58,17 @@ export async function despacharEvento(
   /** Override para o check de flag (usado em testes). */
   _verificarFlag: typeof isFlagAtiva = isFlagAtiva,
 ): Promise<ResultadoDespacho> {
+  if (!evento.lead_id || !evento.unit_id) return { motor_ativo: false, fluxos: [], agentes: [] }
+
   const motorAtivo = await _verificarFlag('AUTOMACAO_V2_ATIVA', supabase, evento.unit_id)
   if (!motorAtivo) return { motor_ativo: false, fluxos: [], agentes: [] }
+
+  const profundidade = evento.profundidade ?? 0
+  const origem: OrigemEvento = evento.origem ?? 'sistema'
+  if (profundidade > PROFUNDIDADE_MAXIMA) {
+    console.warn(`[automacao-v2] cascata cortada: ${evento.gatilho} no lead ${evento.lead_id} com profundidade ${profundidade}`)
+    return { motor_ativo: true, fluxos: [], agentes: [] }
+  }
 
   const { data: fluxosData, error: fluxosQueryError } = await supabase
     .from('automacao_fluxos')
@@ -66,18 +83,45 @@ export async function despacharEvento(
   }
 
   const lista = (fluxosData ?? []) as unknown as AutomacaoFluxo[]
-  if (lista.length === 0) return { motor_ativo: true, fluxos: [], agentes: [] }
 
-  const contexto = await montarContexto(supabase, evento.unit_id, evento.lead_id, {
-    conversation_id: evento.conversation_id ?? null,
-    dados_extras: evento.dados_extras ?? {},
-  })
+  let fluxosResultados: ResultadoDespacho['fluxos'] = []
+  if (lista.length > 0) {
+    const contexto = {
+      ...await montarContexto(supabase, evento.unit_id, evento.lead_id, {
+        conversation_id: evento.conversation_id ?? null,
+        dados_extras: evento.dados_extras ?? {},
+      }),
+      origem,
+    }
 
-  const execucoes = await Promise.allSettled(
-    lista.map((fluxo) => executarFluxo(supabase, fluxo, contexto, evento.gatilho)),
-  )
+    const execucoes = await Promise.allSettled(
+      lista.map((fluxo) => executarFluxo(supabase, fluxo, contexto, evento.gatilho, { profundidade })),
+    )
+    fluxosResultados = resumirExecucoes(lista, execucoes)
+  }
 
-  const fluxosResultados = execucoes.map((execucao, indice) => {
+  // ── Agentes de IA (monitores) ──────────────────────────────────────────────
+  // Só olham eventos de origem (alguém agiu, o paciente escreveu): um evento
+  // que uma automação ou o próprio agente causou não é motivo para analisar a
+  // conversa de novo — senão o monitor reage às próprias ações.
+  let agentesResultados: ResultadoDespacho['agentes'] = []
+  if (profundidade === 0 && (origem === 'usuario' || origem === 'sistema')) {
+    try {
+      agentesResultados = await executarMonitoresParaEvento(supabase, evento)
+    } catch (e) {
+      console.error('[agentes] erro ao despachar monitores:', e)
+    }
+  }
+
+  return { motor_ativo: true, fluxos: fluxosResultados, agentes: agentesResultados }
+}
+
+function resumirExecucoes(
+  lista: AutomacaoFluxo[],
+  execucoes: PromiseSettledResult<Awaited<ReturnType<typeof executarFluxo>>>[],
+): ResultadoDespacho['fluxos'] {
+
+  return execucoes.map((execucao, indice) => {
     const fluxo = lista[indice]
     if (execucao.status === 'rejected') {
       return {
@@ -95,16 +139,6 @@ export async function despacharEvento(
       motivo: valor.ok ? null : valor.motivo,
     }
   })
-
-  // ── Despachar para agentes de IA (monitores) ───────────────────────────────
-  let agentesResultados: ResultadoDespacho['agentes'] = []
-  try {
-    agentesResultados = await executarMonitoresParaEvento(supabase, evento)
-  } catch (e) {
-    console.error('[agentes] erro ao despachar monitores:', e)
-  }
-
-  return { motor_ativo: true, fluxos: fluxosResultados, agentes: agentesResultados }
 }
 
 // ---------------------------------------------------------------------------

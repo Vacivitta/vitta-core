@@ -55,7 +55,7 @@ BEGIN
   PERFORM cron.schedule('check-expiring-quotes', '0 11 * * *',
     format(cmd, app || '/api/orcamento/check-expiring', 'Bearer ' || secret));
   -- V2 (ver também 07-crons-v2.sql, para ambientes já existentes)
-  PERFORM cron.schedule('v2-automacoes-v2', '* * * * *',
+  PERFORM cron.schedule('automacoes-v2', '* * * * *',
     format(cmd, app || '/api/cron/automacoes-v2', 'Bearer ' || secret));
   PERFORM cron.schedule('v2-meta-eventos', '*/5 * * * *',
     format(cmd, app || '/api/cron/meta-eventos', 'Bearer ' || secret));

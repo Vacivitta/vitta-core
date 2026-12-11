@@ -1,7 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { moverLeadDeEtapa } from '../automacoes/mover-etapa.ts'
 import { perderLeadPorAutomacao } from '../automacoes/perder-lead.ts'
-import { etapaAoGanhar, etapaAoPerder } from '../status-lead.ts'
+import { etapaAoGanhar, etapaAoPerder, etapaAoReabrir } from '../status-lead.ts'
+import { urlDeWebhookPermitida } from './webhook-seguro.ts'
 import type { ResultadoEtapa } from '@/types/database'
 import { avaliarCondicoes } from './condicoes.ts'
 import type { AcaoAutomacao, ContextoExecucao } from './tipos.ts'
@@ -35,15 +36,26 @@ export interface ContextoAcao {
   profundidade: number
 }
 
+/** A origem do evento que esta ação causar: o que nasce de agente continua sendo de agente. */
+function origemDaCascata(contexto: ContextoExecucao): 'agente' | 'fluxo' {
+  return contexto.origem === 'agente' || contexto.origem === 'agente_aprovado' ? 'agente' : 'fluxo'
+}
+
 export async function executarAcao(
   supabase: SupabaseClient,
   acao: AcaoAutomacao,
   contexto: ContextoExecucao,
   exec: ContextoAcao,
 ): Promise<AcaoResultado> {
+  // Um evento causado por um agente de IA nunca chega ao paciente nem abre
+  // outro fluxo: o agente só envia mensagem com aprovação humana (V2.0-B).
+  if (contexto.origem === 'agente' && (acao.tipo === 'enviar_modelo' || acao.tipo === 'executar_fluxo')) {
+    return { ok: true, pulado: 'evento causado por agente de IA' }
+  }
+
   switch (acao.tipo) {
     case 'mover_etapa':
-      return moverEtapa(supabase, acao, contexto)
+      return moverEtapa(supabase, acao, contexto, exec)
 
     case 'marcar_perdido':
     case 'abrir_perdido':
@@ -66,9 +78,6 @@ export async function executarAcao(
 
     case 'abrir_ganho':
       return abrirGanho(supabase, acao, contexto)
-
-    case 'abrir_perdido':
-      return marcarPerdido(supabase, acao, contexto)
 
     case 'reabrir_lead':
       return reabrirLead(supabase, acao, contexto)
@@ -104,6 +113,7 @@ async function moverEtapa(
   supabase: SupabaseClient,
   acao: AcaoAutomacao,
   contexto: ContextoExecucao,
+  exec: ContextoAcao,
 ): Promise<AcaoResultado> {
   const etapaId = String(acao.params.etapa_id ?? '')
   if (!etapaId) return { ok: false, erro: 'etapa_id é obrigatório' }
@@ -118,11 +128,12 @@ async function moverEtapa(
     supabase,
     { id: contexto.lead_id, stage_id: contexto.lead?.stage_id ?? null },
     etapaId,
+    { profundidade: exec.profundidade, origem: origemDaCascata(contexto) },
   )
 
   if (resultado.kind === 'falhou') return { ok: false, erro: resultado.erro }
   if (resultado.kind === 'pulado' && resultado.motivo === 'mal_configurada') {
-    return { ok: false, erro: `etapa ${etapaId} não existe` }
+    return { ok: false, erro: `etapa ${etapaId} não existe nesta unidade` }
   }
   return { ok: true }
 }
@@ -140,6 +151,9 @@ async function marcarPerdido(
   if (motivoId) {
     const resultado = await perderLeadPorAutomacao(supabase, contexto.lead_id, motivoId)
     if (resultado.kind === 'falhou') return { ok: false, erro: resultado.erro }
+    if (resultado.kind === 'pulado' && resultado.motivo === 'negocio_ganho') {
+      return { ok: true, pulado: 'negócio ganho não vira perdido por automação' }
+    }
     return { ok: true }
   }
 
@@ -155,6 +169,8 @@ async function marcarPerdido(
   if (leadErr) return { ok: false, erro: leadErr.message }
   if (!lead) return { ok: false, erro: 'lead não encontrado' }
   if (lead.status === 'perdido') return { ok: true }
+  // Automação nunca mexe em negócio ganho (CLAUDE.md, status do lead)
+  if (lead.status === 'ganho') return { ok: true, pulado: 'negócio ganho não vira perdido por automação' }
 
   const { data: etapas, error: etapasErr } = await supabase
     .from('funnel_stages')
@@ -363,6 +379,21 @@ async function removerTag(
 // Responsável, aviso e tarefa
 // ---------------------------------------------------------------------------
 
+/**
+ * O usuário pertence à unidade? O id vem da definição do fluxo ou de um agente
+ * e as ações rodam com o cliente admin (sem RLS): sem conferir, um fluxo
+ * atribuiria o lead ou mandaria aviso para alguém de outra unidade.
+ */
+async function usuarioDaUnidade(supabase: SupabaseClient, usuarioId: string, unitId: string): Promise<boolean> {
+  const { data, error } = await supabase
+    .from('user_units')
+    .select('user_id')
+    .eq('user_id', usuarioId)
+    .eq('unit_id', unitId)
+    .maybeSingle()
+  return !error && !!data
+}
+
 async function atribuir(
   supabase: SupabaseClient,
   acao: AcaoAutomacao,
@@ -370,6 +401,9 @@ async function atribuir(
 ): Promise<AcaoResultado> {
   const usuarioId = String(acao.params.usuario_id ?? '')
   if (!usuarioId) return { ok: false, erro: 'usuario_id é obrigatório' }
+  if (!await usuarioDaUnidade(supabase, usuarioId, contexto.unit_id)) {
+    return { ok: false, erro: 'usuário não é desta unidade' }
+  }
 
   const { error } = await supabase
     .from('leads')
@@ -387,6 +421,9 @@ async function notificar(
   const titulo = String(acao.params.titulo ?? 'Automação')
   const corpo = String(acao.params.corpo ?? '')
   const usuarioId = acao.params.usuario_id ? String(acao.params.usuario_id) : null
+  if (usuarioId && !await usuarioDaUnidade(supabase, usuarioId, contexto.unit_id)) {
+    return { ok: false, erro: 'usuário não é desta unidade' }
+  }
 
   const { error } = await supabase.from('notifications').insert({
     unit_id: contexto.unit_id,
@@ -407,13 +444,17 @@ async function criarTarefa(
 ): Promise<AcaoResultado> {
   const titulo = String(acao.params.titulo ?? '').trim()
   if (!titulo) return { ok: false, erro: 'titulo é obrigatório' }
+  const responsavelId = acao.params.responsavel_id ? String(acao.params.responsavel_id) : null
+  if (responsavelId && !await usuarioDaUnidade(supabase, responsavelId, contexto.unit_id)) {
+    return { ok: false, erro: 'responsável não é desta unidade' }
+  }
 
   const { error } = await supabase.from('lead_tasks').insert({
     lead_id: contexto.lead_id,
     unit_id: contexto.unit_id,
     titulo,
     descricao: String(acao.params.descricao ?? ''),
-    responsavel_id: acao.params.responsavel_id ? String(acao.params.responsavel_id) : null,
+    responsavel_id: responsavelId,
   })
   if (error) return { ok: false, erro: error.message }
   return { ok: true }
@@ -421,30 +462,43 @@ async function criarTarefa(
 
 async function reabrirLead(
   supabase: SupabaseClient,
-  acao: AcaoAutomacao,
+  _acao: AcaoAutomacao,
   contexto: ContextoExecucao,
 ): Promise<AcaoResultado> {
-  const stageId = String(acao.params.stage_id ?? '')
+  // A mesma regra do reabrir() da tela (src/lib/leads.ts): status aberto e,
+  // se o negócio estava numa etapa de ganho ou perda, a etapa que
+  // etapaAoReabrir escolhe. Negócio ganho não reabre por automação.
+  const { data: lead, error: leadErr } = await supabase
+    .from('leads')
+    .select('id, stage_id, funnel_id, status')
+    .eq('id', contexto.lead_id)
+    .maybeSingle()
+  if (leadErr) return { ok: false, erro: leadErr.message }
+  if (!lead) return { ok: false, erro: 'lead não encontrado' }
+  if (lead.status === 'aberto') return { ok: true, pulado: 'negócio já está aberto' }
+  if (lead.status === 'ganho') return { ok: true, pulado: 'negócio ganho não reabre por automação' }
 
-  // Reabrir o lead: status volta para aberto, stage para a anterior
-  const update: Record<string, unknown> = { status: 'aberto' }
-  if (stageId) update.stage_id = stageId
+  const { data: etapas, error: etapasErr } = await supabase
+    .from('funnel_stages')
+    .select('id, ordem, resultado')
+    .eq('funnel_id', lead.funnel_id)
+  if (etapasErr) return { ok: false, erro: etapasErr.message }
+  const lista = (etapas ?? []) as { id: string; ordem: number; resultado: ResultadoEtapa | null }[]
+  const destino = etapaAoReabrir(lista.find(s => s.id === lead.stage_id) ?? null, lista)
 
   const { error } = await supabase
     .from('leads')
-    .update(update)
-    .eq('id', contexto.lead_id)
-
+    .update(destino ? { status: 'aberto', stage_id: destino } : { status: 'aberto' })
+    .eq('id', lead.id)
   if (error) return { ok: false, erro: error.message }
 
-  // Registrar histórico se houver stage de origem
-  if (stageId && contexto.lead?.stage_id) {
+  if (destino) {
     await supabase.from('lead_stage_history').insert({
-      lead_id: contexto.lead_id,
-      de_stage_id: contexto.lead.stage_id,
-      para_stage_id: stageId,
+      lead_id: lead.id,
+      de_stage_id: lead.stage_id,
+      para_stage_id: destino,
       movido_por: null,
-      movido_via: 'reabertura_agente',
+      movido_via: origemDaCascata(contexto) === 'agente' ? 'reabertura_agente' : 'reabertura',
     })
   }
 
@@ -459,11 +513,14 @@ async function removerTarefa(
   const tarefaId = String(acao.params.tarefa_id ?? '')
   if (!tarefaId) return { ok: false, erro: 'tarefa_id é obrigatório' }
 
+  // Só a tarefa pendente deste lead: a concluída é histórico do atendimento
+  // e fica.
   const { error } = await supabase
     .from('lead_tasks')
     .delete()
     .eq('id', tarefaId)
     .eq('lead_id', contexto.lead_id)
+    .eq('concluida', false)
 
   if (error) return { ok: false, erro: error.message }
   return { ok: true }
@@ -547,17 +604,14 @@ async function chamarWebhook(
   const url = String(acao.params.url ?? '').trim()
   if (!url) return { ok: false, erro: 'url é obrigatória' }
 
-  let alvo: URL
-  try {
-    alvo = new URL(url)
-  } catch {
-    return { ok: false, erro: 'url inválida' }
-  }
-  if (alvo.protocol !== 'https:' && alvo.protocol !== 'http:') {
-    return { ok: false, erro: 'url precisa ser http ou https' }
-  }
+  // https, porta padrão e host que resolve só para endereço público: sem isso
+  // um fluxo chamaria serviços internos da VPS com os dados do lead.
+  const verificada = await urlDeWebhookPermitida(url)
+  if (!verificada.ok) return { ok: false, erro: verificada.erro }
+  const alvo = verificada.url
 
   const metodo = String(acao.params.metodo ?? 'POST').toUpperCase()
+  if (metodo !== 'POST' && metodo !== 'PUT') return { ok: false, erro: 'método precisa ser POST ou PUT' }
   const cabecalhos: Record<string, string> = { 'Content-Type': 'application/json' }
   if (acao.params.token) cabecalhos['Authorization'] = `Bearer ${String(acao.params.token)}`
 
@@ -578,8 +632,10 @@ async function chamarWebhook(
     const resposta = await fetch(alvo.toString(), {
       method: metodo,
       headers: cabecalhos,
-      body: metodo === 'GET' ? undefined : JSON.stringify(corpo),
+      body: JSON.stringify(corpo),
       signal: controlador.signal,
+      // Um redirecionamento levaria a outro host, sem a verificação acima
+      redirect: 'manual',
     })
     if (!resposta.ok) {
       return { ok: false, erro: `webhook respondeu ${resposta.status}` }

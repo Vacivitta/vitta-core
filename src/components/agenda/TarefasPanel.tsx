@@ -2,7 +2,7 @@
 
 import { useState, useMemo, useEffect, useRef, useCallback } from 'react'
 import { createClient } from '@/lib/supabase/client'
-import { despacharEvento } from '@/lib/automacoes-v2'
+import { avisarEvento } from '@/lib/automacoes-v2/evento-do-navegador'
 import { format, isPast, differenceInMinutes, parseISO } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 import { paraHorarioBR } from '@/lib/datas-br'
@@ -161,19 +161,14 @@ export default function TarefasPanel({ open, onClose, profiles, currentUser }: P
     setConcludingId(null)
     setObsText('')
 
-    // ── Dispatch v2: tarefa_concluida / tarefa_reaberta ───────────────────────
+    // Motor V2: o servidor roda os fluxos (a unidade vem do lead)
     const task = tasks.find(t => t.id === id)
-    if (task?.lead_id && task?.unit_id) {
-      try {
-        await despacharEvento(supabase, {
-          gatilho: concluida ? 'tarefa_concluida' : 'tarefa_reaberta',
-          lead_id: task.lead_id,
-          unit_id: task.unit_id,
-          dados_extras: { task_id: id, titulo: task.titulo },
-        })
-      } catch (e) {
-        console.error('[TarefasPanel] despacharEvento falhou:', e instanceof Error ? e.message : String(e))
-      }
+    if (task?.lead_id) {
+      void avisarEvento({
+        gatilho: concluida ? 'tarefa_concluida' : 'tarefa_reaberta',
+        lead_id: task.lead_id,
+        dados_extras: { task_id: id, titulo: task.titulo },
+      })
     }
   }
 
