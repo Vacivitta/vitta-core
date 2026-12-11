@@ -742,6 +742,8 @@ Reversão: ver o cabeçalho da `157_agendamento.sql`.
   de campanhas não grava token (503). **Trocar a chave invalida os tokens já gravados**: o gestor precisa salvar de novo.
 - `IA_TOKEN_CHAVE`: mesma forma, cifra a chave de IA de cada unidade (`unidade_configs.ia_api_key`, `src/lib/agentes/chave.ts`).
   Sem ela a tela de agentes não grava a chave. Trocar a chave invalida as chaves gravadas: o gestor salva de novo.
+- `WEBHOOK_SAIDA_CHAVE`: mesma forma, cifra o segredo de assinatura dos webhooks de saída (`webhooks_saida.segredo`, `src/lib/webhooks/fila.ts`). Sem ela, a tela não cadastra webhook.
+- `SUPABASE_JWT_SECRET`: o `JWT_SECRET` do serviço `supabase-vitta-core` (o mesmo que assina as sessões). A API de integração (`/api/mcp/*`, `docs/api/index.md`) assina com ele um JWT de 5 minutos do usuário do token, para o banco aplicar a RLS dele. Sem ela, a API responde 503. Como abre a leitura do banco com a identidade de qualquer usuário, guarde-a só no app (nunca em variável `NEXT_PUBLIC_`).
 - `WEBHOOK_ENTRADA_SECRET`: segredo de `/api/webhooks/entrada` (entrada de leads de campanha), longo e aleatório.
 - A flag `META_CONVERSOES_ATIVA` (`unit_features`, por unidade) começa desligada e só liga depois do parecer LGPD:
   com ela desligada nenhum evento vai para a fila da Meta.

@@ -59,6 +59,8 @@ BEGIN
     format(cmd, app || '/api/cron/automacoes-v2', 'Bearer ' || secret));
   PERFORM cron.schedule('v2-meta-eventos', '*/5 * * * *',
     format(cmd, app || '/api/cron/meta-eventos', 'Bearer ' || secret));
+  PERFORM cron.schedule('v2-webhooks-saida', '* * * * *',
+    format(cmd, app || '/api/cron/webhooks-saida', 'Bearer ' || secret));
   PERFORM cron.schedule('v2-agentes-monitor', '*/15 * * * *',
     format(cmd, app || '/api/cron/agentes-monitor', 'Bearer ' || secret));
   PERFORM cron.schedule('purge-cron-history', '30 6 * * *',

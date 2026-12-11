@@ -1243,3 +1243,51 @@ export const META_EVENT_NAME: Record<MetaEventoTipo, string> = {
   orcamento_aceito:  'Purchase',
   orcamento_recusado:'AddToCart',
 }
+
+// ---- API de integração (V2.0-F, migração 170) ------------------------------
+
+/** Token de API de um usuário numa unidade. O navegador não lê o hash. */
+export interface ApiToken {
+  id:            string
+  user_id:       string
+  unit_id:       string
+  nome:          string
+  prefixo:       string
+  criado_em:     string
+  expira_em:     string | null
+  ultimo_uso_em: string | null
+  revogado_em:   string | null
+}
+
+/** Webhook de saída da unidade. O navegador não lê o segredo. */
+export interface WebhookSaida {
+  id:              string
+  unit_id:         string
+  nome:            string
+  url:             string
+  eventos:         string[]
+  ativo:           boolean
+  falhas_seguidas: number
+  ultimo_envio_em: string | null
+  criado_por:      string | null
+  criado_em:       string
+  atualizado_em:   string
+}
+
+export type StatusEntregaWebhook = 'pendente' | 'enviando' | 'entregue' | 'falhou'
+
+/** Uma entrega da fila dos webhooks de saída. */
+export interface WebhookEntrega {
+  id:                string
+  webhook_id:        string
+  unit_id:           string
+  evento:            string
+  payload:           Record<string, unknown>
+  status:            StatusEntregaWebhook
+  tentativas:        number
+  proxima_tentativa: string
+  status_http:       number | null
+  erro:              string | null
+  criado_em:         string
+  entregue_em:       string | null
+}

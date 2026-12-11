@@ -37,6 +37,8 @@ export function criarSupabaseFalso(seed = {}) {
     if (valor && typeof valor === 'object') {
       if ('lt' in valor) return new Date(linha[campo]) < new Date(valor.lt)
       if ('gte' in valor) return new Date(linha[campo]) >= new Date(valor.gte)
+      if ('lte' in valor) return new Date(linha[campo]) <= new Date(valor.lte)
+      if ('contains' in valor) return valor.contains.every(v => (linha[campo] ?? []).includes(v))
       if ('neq' in valor) return linha[campo] !== valor.neq
       if ('in' in valor) return valor.in.includes(linha[campo])
       if ('not' in valor) {
@@ -92,16 +94,24 @@ export function criarSupabaseFalso(seed = {}) {
       neq(campo, valor) { filtros.push([campo, { neq: valor }]); return api },
       lt(campo, valor) { filtros.push([campo, { lt: valor }]); return api },
       gte(campo, valor) { filtros.push([campo, { gte: valor }]); return api },
+      lte(campo, valor) { filtros.push([campo, { lte: valor }]); return api },
+      contains(campo, valores) { filtros.push([campo, { contains: valores }]); return api },
       in(campo, valores) { filtros.push([campo, { in: valores }]); return api },
       not(campo, op, valor) { filtros.push([campo, { not: { op, valor } }]); return api },
       order() { return api },
       limit() { return api },
       // maybeSingle/single devolvem uma linha, como o supabase-js (não a lista)
-      maybeSingle() { return Promise.resolve(api._resultado()) },
+      maybeSingle() { api._umaLinha = true; return Promise.resolve(api._resultado()) },
       single() { return Promise.resolve(api._resultado()) },
       _opcoesUpsert: {},
       _resultado(comoLista = false) {
         const alvos = filtradas(nome, filtros)
+
+        if (metodo === 'insert' && Array.isArray(corpo)) {
+          const linhas = corpo.map(c => ({ id: c.id ?? crypto.randomUUID(), ...c }))
+          dados[nome].push(...linhas)
+          return { data: linhas, error: null, count: linhas.length }
+        }
 
         if (metodo === 'insert') {
           const linha = { id: corpo.id ?? crypto.randomUUID(), ...corpo }
@@ -131,6 +141,8 @@ export function criarSupabaseFalso(seed = {}) {
 
         if (metodo === 'update') {
           for (const linha of alvos) Object.assign(linha, corpo)
+          // .maybeSingle() depois de um update devolve a linha (ou null), não a lista
+          if (!comoLista && api._umaLinha) return { data: alvos[0] ?? null, error: null, count: alvos.length }
           return { data: opcoesSelect.count ? null : alvos, error: null, count: alvos.length }
         }
 

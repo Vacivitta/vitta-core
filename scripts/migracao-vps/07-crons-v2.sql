@@ -16,7 +16,7 @@ DECLARE app text := current_setting('mig.app'); secret text := current_setting('
 BEGIN
   -- 'v2-automacoes-v2' é o nome antigo deste job; o runbook agenda 'automacoes-v2'.
   -- Os dois saem, para o motor nunca rodar duas vezes por minuto.
-  FOREACH job IN ARRAY ARRAY['automacoes-v2', 'v2-automacoes-v2', 'v2-meta-eventos', 'v2-agentes-monitor'] LOOP
+  FOREACH job IN ARRAY ARRAY['automacoes-v2', 'v2-automacoes-v2', 'v2-meta-eventos', 'v2-agentes-monitor', 'v2-webhooks-saida'] LOOP
     IF EXISTS (SELECT 1 FROM cron.job WHERE jobname = job) THEN
       PERFORM cron.unschedule(job);
     END IF;
@@ -29,6 +29,10 @@ BEGIN
   -- Fila da Meta Conversions API (backoff interno de 5min a 24h)
   PERFORM cron.schedule('v2-meta-eventos', '*/5 * * * *',
     format(cmd, app || '/api/cron/meta-eventos', 'Bearer ' || secret));
+
+  -- Webhooks de saída (backoff interno de 1, 5 e 30 min)
+  PERFORM cron.schedule('v2-webhooks-saida', '* * * * *',
+    format(cmd, app || '/api/cron/webhooks-saida', 'Bearer ' || secret));
 
   -- Monitor de IA: analisa conversas paradas (só age onde IA_ATIVA estiver ligada)
   PERFORM cron.schedule('v2-agentes-monitor', '*/15 * * * *',

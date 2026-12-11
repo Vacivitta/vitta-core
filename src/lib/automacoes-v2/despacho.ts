@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { isFlagAtiva } from '../feature-flags.ts'
+import { enfileirarWebhooks } from '../webhooks/fila.ts'
 import { montarContexto } from './contexto.ts'
 import { executarFluxo, PROFUNDIDADE_MAXIMA } from './engine.ts'
 import type { AutomacaoFluxo, OrigemEvento, TriggerAutomacao } from './tipos.ts'
@@ -59,6 +60,13 @@ export async function despacharEvento(
   _verificarFlag: typeof isFlagAtiva = isFlagAtiva,
 ): Promise<ResultadoDespacho> {
   if (!evento.lead_id || !evento.unit_id) return { motor_ativo: false, fluxos: [], agentes: [] }
+
+  // Webhooks de saída da unidade (V2.0-F1): valem com qualquer motor
+  try {
+    await enfileirarWebhooks(supabase, evento)
+  } catch (err) {
+    console.error('[webhooks] falha ao enfileirar:', err instanceof Error ? err.message : String(err))
+  }
 
   const motorAtivo = await _verificarFlag('AUTOMACAO_V2_ATIVA', supabase, evento.unit_id)
   if (!motorAtivo) return { motor_ativo: false, fluxos: [], agentes: [] }
