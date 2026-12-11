@@ -5,6 +5,8 @@ import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import CampanhasClient from './CampanhasClient'
 import { buscarPerfil } from '@/lib/supabase/perfil'
+import { CAMPANHA_COLUNAS } from '@/lib/campanhas/anuncio'
+import type { Campanha } from '@/types/database'
 
 export const metadata = { title: 'Campanhas — VittaDesk' }
 
@@ -24,13 +26,13 @@ export default async function CampanhasPage() {
 
   const { data: campanhas } = await supabase
     .from('campanhas')
-    .select('*')
+    .select(CAMPANHA_COLUNAS)
     .eq('unit_id', unitId)
     .order('nome')
 
   return (
     <CampanhasClient
-      campanhas={(campanhas ?? []).filter(Boolean)}
+      campanhas={((campanhas ?? []) as unknown as Campanha[]).filter(Boolean)}
       unitId={unitId}
       isGestor={profile.perfil === 'gestor_vacivitta' || profile.perfil === 'gestor_unidade' || profile.perfil === 'admin'}
     />

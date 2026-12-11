@@ -4,7 +4,7 @@ import CampanhasClient  from './CampanhasClient'
 import type { Profile }  from '@/types/database'
 import { buscarPerfil } from '@/lib/supabase/perfil'
 
-export const metadata = { title: 'Campanhas — VittaDesk' }
+export const metadata = { title: 'Disparos — VittaDesk' }
 
 export interface CampaignRow {
   id:                 string

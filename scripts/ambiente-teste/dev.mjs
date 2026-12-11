@@ -24,7 +24,9 @@ const variaveis = Object.fromEntries(
   texto.split(/\r?\n/).filter(l => /^[A-Z_]+=/.test(l)).map(l => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]),
 )
 
-// O .env aponta para a porta padrão; com outra porta, a URL muda junto.
+// O .env aponta para a porta do servidor na VPS; com outra porta local, só a URL
+// do app muda: o túnel continua chegando à porta da VPS.
+const PORTA_REMOTA = Number(/:(\d+)(?=\/|$)/.exec(variaveis.NEXT_PUBLIC_SUPABASE_URL ?? '')?.[1] ?? 54321)
 if (variaveis.NEXT_PUBLIC_SUPABASE_URL) {
   variaveis.NEXT_PUBLIC_SUPABASE_URL = variaveis.NEXT_PUBLIC_SUPABASE_URL.replace(
     /:\d+(?=\/|$)/, `:${PORTA_TUNEL}`,
@@ -77,14 +79,14 @@ if (await portaAberta()) {
   const evolution = variaveis.EVOLUTION_URL
     ? ['-L', '8089:127.0.0.1:8089', '-R', '127.0.0.1:3012:localhost:3001']
     : []
-  tunel = spawn('ssh', ['-N', '-o', 'ExitOnForwardFailure=yes', '-L', `${PORTA_TUNEL}:127.0.0.1:${PORTA_TUNEL}`, ...evolution, host], { stdio: 'inherit' })
+  tunel = spawn('ssh', ['-N', '-o', 'ExitOnForwardFailure=yes', '-L', `${PORTA_TUNEL}:127.0.0.1:${PORTA_REMOTA}`, ...evolution, host], { stdio: 'inherit' })
   for (let i = 0; i < 30 && !(await portaAberta()); i++) await new Promise(r => setTimeout(r, 500))
   if (!(await portaAberta())) {
     console.error(`túnel para ${host} não abriu (localhost:${PORTA_TUNEL})`)
     tunel.kill()
     process.exit(1)
   }
-  console.log(`túnel aberto: localhost:${PORTA_TUNEL} → ${host}:127.0.0.1:${PORTA_TUNEL}`)
+  console.log(`túnel aberto: localhost:${PORTA_TUNEL} → ${host}:127.0.0.1:${PORTA_REMOTA}`)
 }
 
 const next = spawn('npx', ['next', 'dev', '-p', '3001'], {

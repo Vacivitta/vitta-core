@@ -97,12 +97,12 @@ export default function CampanhasClient({ currentUser, initialCampaigns, templat
       {!embedded && (
         <header style={{ background: '#fff', borderBottom: '1px solid #EBE7DA', padding: '14px 24px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0 }}>
           <div>
-            <h1 style={{ fontSize: 16, fontWeight: 800, color: S.ink, margin: 0 }}>Campanhas WhatsApp</h1>
+            <h1 style={{ fontSize: 16, fontWeight: 800, color: S.ink, margin: 0 }}>Disparos pelo WhatsApp</h1>
             <p style={{ fontSize: 12, color: S.muted, margin: '2px 0 0' }}>Disparos em massa com rastreamento de custo e consentimento</p>
           </div>
           <button onClick={() => setShowWizard(true)}
             style={{ padding: '9px 20px', fontSize: 13, fontWeight: 700, background: '#25402C', color: '#fff', border: 'none', borderRadius: 11, cursor: 'pointer' }}>
-            + Nova campanha
+            + Novo disparo
           </button>
         </header>
       )}
@@ -113,7 +113,7 @@ export default function CampanhasClient({ currentUser, initialCampaigns, templat
           <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 16 }}>
             <button onClick={() => setShowWizard(true)}
               style={{ padding: '9px 20px', fontSize: 13, fontWeight: 700, background: '#25402C', color: '#fff', border: 'none', borderRadius: 11, cursor: 'pointer' }}>
-              + Nova campanha
+              + Novo disparo
             </button>
           </div>
         )}
@@ -126,7 +126,7 @@ export default function CampanhasClient({ currentUser, initialCampaigns, templat
             <p style={{ fontSize: 12, color: S.muted, margin: 0 }}>Crie sua primeira campanha para disparar mensagens em massa</p>
             <button onClick={() => setShowWizard(true)}
               style={{ marginTop: 8, padding: '9px 20px', fontSize: 13, fontWeight: 700, background: '#25402C', color: '#fff', border: 'none', borderRadius: 11, cursor: 'pointer' }}>
-              + Nova campanha
+              + Novo disparo
             </button>
           </div>
         ) : (
@@ -516,7 +516,7 @@ function CampaignWizard({ currentUser, templates, stages, onClose, onCreated }: 
         {/* Header */}
         <div style={{ padding: '20px 24px 0', flexShrink: 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
-            <h2 style={{ fontSize: 16, fontWeight: 800, color: '#25402C', margin: 0 }}>Nova campanha</h2>
+            <h2 style={{ fontSize: 16, fontWeight: 800, color: '#25402C', margin: 0 }}>Novo disparo</h2>
             <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#9AA79C', fontSize: 20, lineHeight: 1, padding: 0 }}>×</button>
           </div>
           {/* Progress steps */}
@@ -713,7 +713,7 @@ function CampaignWizard({ currentUser, templates, stages, onClose, onCreated }: 
                   onChange={e => setDailyLimit(e.target.valueAsNumber)}
                   style={{ ...inputSt, marginTop: 4, width: 140 }} />
                 <p style={{ fontSize: 11, color: '#9AA79C', margin: '4px 0 0' }}>
-                  Vale para o número de WhatsApp da unidade, somando todas as campanhas no dia (horário de Brasília).
+                  Vale para o número de WhatsApp da unidade, somando todos os disparos do dia (horário de Brasília).
                   Use o limite da sua conta na Meta (250 numa conta nova).
                   Ao atingir, a campanha pausa e retoma sozinha à meia-noite.
                   {limiteValido && diasDeEnvio > 1 && ` Com ${activeAudienceCount} destinatários, o envio leva pelo menos ${diasDeEnvio} dias.`}

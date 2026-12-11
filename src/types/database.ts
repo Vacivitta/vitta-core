@@ -321,7 +321,10 @@ export interface Lead {
   observacoes_cli: string | null
   wa_optin_at:     string | null
   wa_optout_at:    string | null
+  /** Campanha de marketing que trouxe o negócio (161/173; FK para campanhas) */
   campanha_id:     string | null
+  /** Disparo em massa (wa_campaigns) que o lead respondeu (173) */
+  disparo_id?:     string | null
   /** Agendamento (157): o instante do agendamento, em ISO. null = sem agendamento */
   agendado_para:   string | null
   /** Comparecimento (157): null = ainda não decidido, true = compareceu, false = faltou */
@@ -1198,14 +1201,19 @@ export interface Campanha {
   utm_content:     string | null
   utm_term:        string | null
   pixel_id:        string | null
-  access_token_meta: string | null  // TEXT puro — criptografia é responsabilidade do operador
+  /** Só o servidor lê (173): o navegador não tem privilégio na coluna */
+  access_token_meta?: string | null
+  /** pixel e token preenchidos (coluna gerada, 173) */
+  meta_conectada?: boolean
   gasto_diario:    number | null
+  /** Ids de anúncio da Meta desta campanha: casa o anúncio que abre a conversa (173) */
+  meta_ad_ids:     string[]
   ativa:           boolean
   criado_em:       string
   atualizado_em:   string
 }
 
-export type LeadCampanhaOrigem = 'utm' | 'pixel' | 'qr_code' | 'direto'
+export type LeadCampanhaOrigem = 'utm' | 'pixel' | 'qr_code' | 'direto' | 'anuncio'
 
 export interface LeadCampanha {
   id:                  string

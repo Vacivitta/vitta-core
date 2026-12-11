@@ -1,9 +1,10 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Campanha, CampanhaPlataforma } from '@/types/database'
+import { CAMPANHA_COLUNAS, idsDeAnuncio } from '@/lib/campanhas/anuncio'
 
 // ── Constantes ────────────────────────────────────────────────────────────────
 
@@ -30,8 +31,9 @@ interface FormData {
   utm_content: string
   utm_term: string
   pixel_id: string
-  access_token_meta: string
   gasto_diario: string
+  /** Ids de anúncio da Meta, um por linha (173) */
+  meta_ad_ids: string
 }
 
 const FORM_INICIAL: FormData = {
@@ -43,8 +45,8 @@ const FORM_INICIAL: FormData = {
   utm_content: '',
   utm_term: '',
   pixel_id: '',
-  access_token_meta: '',
   gasto_diario: '',
+  meta_ad_ids: '',
 }
 
 export default function CampanhasClient({ campanhas: iniciais, unitId, isGestor }: Props) {
@@ -55,12 +57,8 @@ export default function CampanhasClient({ campanhas: iniciais, unitId, isGestor 
   const [form, setForm] = useState<FormData>(FORM_INICIAL)
   const [salvando, setSalvando] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
-  const [metaConectada, setMetaConectada] = useState(false)
-
-  // Verifica se alguma campanha tem pixel_id preenchido (conexão Meta ativa)
-  useEffect(() => {
-    setMetaConectada(campanhas.some(c => c.pixel_id && c.access_token_meta))
-  }, [campanhas])
+  // Alguma campanha com pixel e token preenchidos (conexão Meta ativa)
+  const metaConectada = campanhas.some(c => c.meta_conectada)
 
   function abrirForm() {
     setForm(FORM_INICIAL)
@@ -78,8 +76,8 @@ export default function CampanhasClient({ campanhas: iniciais, unitId, isGestor 
       utm_content: c.utm_content ?? '',
       utm_term: c.utm_term ?? '',
       pixel_id: c.pixel_id ?? '',
-      access_token_meta: c.access_token_meta ?? '',
       gasto_diario: c.gasto_diario?.toString() ?? '',
+      meta_ad_ids: (c.meta_ad_ids ?? []).join('\n'),
     })
     setEditando(c.id)
     setMostrarForm(true)
@@ -96,8 +94,8 @@ export default function CampanhasClient({ campanhas: iniciais, unitId, isGestor 
     setSalvando(true)
     setErro(null)
 
+    // A unidade só vai na criação: editar não muda a unidade (sem privilégio na coluna, 173)
     const payload = {
-      unit_id: unitId,
       nome: form.nome.trim(),
       plataforma: form.plataforma,
       utm_source: form.utm_source.trim() || null,
@@ -106,16 +104,16 @@ export default function CampanhasClient({ campanhas: iniciais, unitId, isGestor 
       utm_content: form.utm_content.trim() || null,
       utm_term: form.utm_term.trim() || null,
       pixel_id: form.pixel_id.trim() || null,
-      access_token_meta: form.access_token_meta.trim() || null,
       gasto_diario: form.gasto_diario ? parseFloat(form.gasto_diario) : null,
+      meta_ad_ids: idsDeAnuncio(form.meta_ad_ids),
       ativa: true,
     }
 
     let result
     if (editando) {
-      result = await supabase.from('campanhas').update(payload).eq('id', editando).select().maybeSingle()
+      result = await supabase.from('campanhas').update(payload).eq('id', editando).select(CAMPANHA_COLUNAS).maybeSingle()
     } else {
-      result = await supabase.from('campanhas').insert(payload).select().maybeSingle()
+      result = await supabase.from('campanhas').insert({ ...payload, unit_id: unitId }).select(CAMPANHA_COLUNAS).maybeSingle()
     }
 
     setSalvando(false)
@@ -126,9 +124,9 @@ export default function CampanhasClient({ campanhas: iniciais, unitId, isGestor 
     }
 
     if (editando) {
-      setCampanhas(prev => prev.map(c => c.id === editando ? { ...c, ...result.data } : c))
+      setCampanhas(prev => prev.map(c => c.id === editando ? { ...c, ...(result.data as unknown as Campanha) } : c))
     } else {
-      setCampanhas(prev => [...prev, result.data as Campanha])
+      setCampanhas(prev => [...prev, result.data as unknown as Campanha])
     }
 
     fecharForm()
@@ -148,7 +146,7 @@ export default function CampanhasClient({ campanhas: iniciais, unitId, isGestor 
   if (!isGestor) {
     return (
       <div style={{ padding: '28px 32px', maxWidth: 980, margin: '0 auto' }}>
-        <h1 style={{ fontSize: 22, fontWeight: 800, color: '#25402C' }}>Campanhas</h1>
+        <h1 style={{ fontSize: 22, fontWeight: 800, color: '#25402C' }}>Campanhas de marketing</h1>
         <p style={{ color: '#9AA79C', marginTop: 8, fontSize: 13 }}>Sem permissão para gerenciar campanhas.</p>
       </div>
     )
@@ -158,9 +156,10 @@ export default function CampanhasClient({ campanhas: iniciais, unitId, isGestor 
     <div style={{ padding: '28px 32px', maxWidth: 1100, margin: '0 auto' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
         <div>
-          <h1 style={{ fontSize: 22, fontWeight: 800, color: '#25402C', margin: 0 }}>Campanhas</h1>
+          <h1 style={{ fontSize: 22, fontWeight: 800, color: '#25402C', margin: 0 }}>Campanhas de marketing</h1>
           <p style={{ fontSize: 12.5, color: '#9AA79C', margin: '4px 0 0' }}>
-            Rastreamento UTM e integração com Meta Conversions API
+            De onde vêm os pacientes: anúncios da Meta que abrem conversa no WhatsApp, links com UTM e Conversions API.
+            O envio em massa pelo WhatsApp fica em Disparos.
           </p>
         </div>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
@@ -246,14 +245,23 @@ export default function CampanhasClient({ campanhas: iniciais, unitId, isGestor 
                 placeholder="1234567890" style={{ width: '100%', padding: '8px 10px', border: `1px solid ${'#EBE7DA'}`, borderRadius: 11, fontSize: 13, marginTop: 2 }} />
             </div>
             <div>
-              <label style={{ fontSize: 11, color: '#9AA79C', fontWeight: 600 }}>Access Token Meta</label>
-              <input type="password" value={form.access_token_meta} onChange={e => setForm(p => ({ ...p, access_token_meta: e.target.value }))}
-                placeholder="EAA..." style={{ width: '100%', padding: '8px 10px', border: `1px solid ${'#EBE7DA'}`, borderRadius: 11, fontSize: 13, marginTop: 2 }} />
+              <label style={{ fontSize: 11, color: '#9AA79C', fontWeight: 600 }}>Token da Meta (Conversions API)</label>
+              <p style={{ fontSize: 11.5, color: '#9AA79C', margin: '6px 0 0' }}>
+                Por segurança, o token não é mais digitado nesta tela: ele é guardado pelo servidor quando a integração com a Meta for ligada.
+              </p>
             </div>
             <div style={{ gridColumn: '1 / -1' }}>
               <label style={{ fontSize: 11, color: '#9AA79C', fontWeight: 600 }}>Gasto diário (R$)</label>
               <input type="number" step="0.01" min="0" value={form.gasto_diario} onChange={e => setForm(p => ({ ...p, gasto_diario: e.target.value }))}
                 style={{ width: '100%', padding: '8px 10px', border: `1px solid ${'#EBE7DA'}`, borderRadius: 11, fontSize: 13, marginTop: 2 }} />
+            </div>
+            <div style={{ gridColumn: '1 / -1' }}>
+              <label style={{ fontSize: 11, color: '#9AA79C', fontWeight: 600 }}>Ids dos anúncios da Meta (um por linha)</label>
+              <textarea rows={3} value={form.meta_ad_ids} onChange={e => setForm(p => ({ ...p, meta_ad_ids: e.target.value }))}
+                placeholder="120210000000000000" style={{ width: '100%', padding: '8px 10px', border: `1px solid ${'#EBE7DA'}`, borderRadius: 11, fontSize: 13, marginTop: 2, fontFamily: 'inherit' }} />
+              <p style={{ fontSize: 11, color: '#9AA79C', margin: '4px 0 0' }}>
+                No Gerenciador de Anúncios, coluna &quot;Identificação do anúncio&quot;. Quando alguém chega por um anúncio que não está em nenhuma campanha, o sistema cria a campanha &quot;Anúncio: título&quot; sozinho: é só renomear ou colar o id aqui.
+              </p>
             </div>
           </div>
           <div style={{ display: 'flex', gap: 10, marginTop: 18, justifyContent: 'flex-end' }}>
@@ -271,7 +279,7 @@ export default function CampanhasClient({ campanhas: iniciais, unitId, isGestor 
       <div style={{ background: '#FFFFFF', border: `1px solid ${'#EBE7DA'}`, borderRadius: 16, overflow: 'hidden' }}>
         {campanhas.length === 0 ? (
           <div style={{ padding: 40, textAlign: 'center', color: '#9AA79C', fontSize: 13 }}>
-            Nenhuma campanha cadastrada. Clique em "Nova campanha" para começar.
+            Nenhuma campanha cadastrada. Clique em &quot;Nova campanha&quot; para começar.
           </div>
         ) : (
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
@@ -281,6 +289,7 @@ export default function CampanhasClient({ campanhas: iniciais, unitId, isGestor 
                 <th style={{ textAlign: 'left', padding: '10px 14px', color: '#9AA79C', borderBottom: `1px solid ${'#EBE7DA'}`, fontWeight: 600 }}>Plataforma</th>
                 <th style={{ textAlign: 'left', padding: '10px 14px', color: '#9AA79C', borderBottom: `1px solid ${'#EBE7DA'}`, fontWeight: 600 }}>UTM Source</th>
                 <th style={{ textAlign: 'left', padding: '10px 14px', color: '#9AA79C', borderBottom: `1px solid ${'#EBE7DA'}`, fontWeight: 600 }}>UTM Campaign</th>
+                <th style={{ textAlign: 'left', padding: '10px 14px', color: '#9AA79C', borderBottom: `1px solid ${'#EBE7DA'}`, fontWeight: 600 }}>Anúncios</th>
                 <th style={{ textAlign: 'left', padding: '10px 14px', color: '#9AA79C', borderBottom: `1px solid ${'#EBE7DA'}`, fontWeight: 600 }}>Pixel</th>
                 <th style={{ textAlign: 'center', padding: '10px 14px', color: '#9AA79C', borderBottom: `1px solid ${'#EBE7DA'}`, fontWeight: 600 }}>Status</th>
                 <th style={{ textAlign: 'right', padding: '10px 14px', color: '#9AA79C', borderBottom: `1px solid ${'#EBE7DA'}`, fontWeight: 600 }}>Ações</th>
@@ -301,6 +310,9 @@ export default function CampanhasClient({ campanhas: iniciais, unitId, isGestor 
                   </td>
                   <td style={{ padding: '10px 14px', borderBottom: `1px solid ${'#EBE7DA'}`, color: '#9AA79C' }}>
                     {c.utm_campaign ?? '—'}
+                  </td>
+                  <td style={{ padding: '10px 14px', borderBottom: `1px solid ${'#EBE7DA'}`, color: (c.meta_ad_ids ?? []).length ? '#25402C' : '#9AA79C' }}>
+                    {(c.meta_ad_ids ?? []).length || '—'}
                   </td>
                   <td style={{ padding: '10px 14px', borderBottom: `1px solid ${'#EBE7DA'}`, color: c.pixel_id ? '#3E9849' : '#9AA79C' }}>
                     {c.pixel_id ? 'Configurado' : '—'}
