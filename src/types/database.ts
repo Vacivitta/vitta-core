@@ -562,6 +562,8 @@ export interface Quote {
   observacoes:     string | null
   total_calculado: number | null
   token_publico:   string
+  /** Migração 172. Código do link curto /o/<codigo>. */
+  codigo:          string
   enviado_em:      string | null
   visualizado_em:  string | null
   aceito_em:       string | null

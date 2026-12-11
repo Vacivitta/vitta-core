@@ -8,6 +8,7 @@ const PUBLIC_PATHS = [
   '/auth/callback',
   '/auth/reset-password',
   '/orcamento/ver',
+  '/o/',                          // link curto do orçamento (migração 172) — a rota busca pelo código
   '/orcamento-online/',           // página do orçamento do paciente: modelo HTML, script e imagens, sem dados
 '/api/orcamento/check-expiring', // cron (pg_cron) — a rota valida o CRON_SECRET
   '/api/cron',                   // cron (pg_cron) — cada rota valida o CRON_SECRET

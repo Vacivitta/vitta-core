@@ -574,7 +574,7 @@ function TemplateCard({ template, onEdit, onDelete, onToggleDefault }: {
     id: 'preview', unit_id: template.unit_id, client_id: null, lead_id: null, template_id: template.id,
     numero: 1, status: 'rascunho' as const, motivo_recusa: null, responsavel_id: null,
     validade_ate: null, observacoes: null, total_calculado: 450,
-    token_publico: 'preview', enviado_em: null, visualizado_em: null, aceito_em: null,
+    token_publico: 'preview', codigo: 'preview', enviado_em: null, visualizado_em: null, aceito_em: null,
     pacote_ativo: false, pacote_opcoes: null, paciente_nome: null,
     criado_em: new Date().toISOString(), atualizado_em: new Date().toISOString(),
     items: [

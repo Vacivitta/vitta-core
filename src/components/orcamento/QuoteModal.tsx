@@ -402,6 +402,7 @@ export default function QuoteModal({ editing, unitId, userId, products, template
       observacoes:     observacoes || null,
       total_calculado: total,
       token_publico:   editing?.token_publico ?? 'preview',
+      codigo:          editing?.codigo ?? 'preview',
       enviado_em:      null,
       visualizado_em:  null,
       aceito_em:       null,
