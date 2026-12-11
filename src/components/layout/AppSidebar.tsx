@@ -201,7 +201,7 @@ const CONFIG_SECTIONS: ConfigSection[] = [
   {
     title: 'Funcionamento',
     items: [
-      { href: '/configuracoes/templates',          label: 'Templates PDF',      icon: <IcoTemplates />,   gestorOnly: true },
+      { href: '/configuracoes/templates',          label: 'Orçamento online',      icon: <IcoTemplates />,   gestorOnly: true },
       { href: '/configuracoes/templates-whatsapp', label: 'Templates WhatsApp', icon: <IcoTemplatesWa />, gestorOnly: true },
       { href: '/configuracoes/whatsapp',           label: 'WhatsApp API',       icon: <IcoWhatsApp />,    gestorOnly: true },
       { href: '/configuracoes/conexoes',           label: 'Conexões',           icon: <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4v-3"/></svg>, gestorOnly: false },

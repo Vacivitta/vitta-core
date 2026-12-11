@@ -478,6 +478,9 @@ export interface Product {
   tipo_vacina?:    string | null
   imagem?:         string | null
   imagem_fit?:     'contain' | 'white' | 'cover' | null
+  // Migração 171 — como a vacina aparece no orçamento online
+  nome_exibicao?:  string | null
+  marca?:          string | null
 }
 
 export interface ProductPrice {
