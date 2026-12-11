@@ -130,16 +130,6 @@ test('campanhas: API cron/meta-eventos existe e protege com CRON_SECRET', () => 
   assert.ok(content.includes('maxDuration = 60'), 'maxDuration definido')
 })
 
-test('campanhas: API dashboard/campanhas existe', () => {
-  const content = readSource('src', 'app', 'api', 'dashboard', 'campanhas', 'route.ts')
-
-  assert.ok(content.includes('campanhas'), 'busca campanhas')
-  assert.ok(content.includes('leads'), 'agrega leads')
-  assert.ok(content.includes('quotes'), 'agrega orçamentos')
-  assert.ok(content.includes('receita'), 'calcula receita')
-  assert.ok(content.includes('periodo'), 'respeita filtro de período')
-})
-
 // ─── 9. Pages ────────────────────────────────────────────────────────────────
 
 test('campanhas: página de configurações existe', () => {
@@ -152,14 +142,15 @@ test('campanhas: página de configurações existe', () => {
   assert.ok(client.includes('isGestor'), 'recebe isGestor como props')
 })
 
-test('campanhas: dashboard de campanhas existe', () => {
+test('campanhas: Contatos por campanha conta o que cada campanha trouxe, sem orçamentos', () => {
   const page = readSource('src', 'app', 'dashboard', 'campanhas', 'page.tsx')
-  const client = readSource('src', 'app', 'dashboard', 'campanhas', 'CampanhasDashboardClient.tsx')
+  const client = readSource('src', 'app', 'dashboard', 'campanhas', 'ContatosPorCampanhaClient.tsx')
 
-  assert.ok(page.includes('CampanhasDashboardClient'), 'page importa DashboardClient')
-  assert.ok(client.includes("'use client'"), 'DashboardClient é client component')
-  assert.ok(client.includes('/api/dashboard/campanhas'), 'busca dados da API')
-  assert.ok(client.includes('periodo'), 'respeita filtro de período')
+  assert.ok(page.includes('ContatosPorCampanhaClient'), 'page importa o client')
+  assert.ok(page.includes('contatosPorCampanha'), 'agrega por campanha')
+  assert.ok(!page.includes('quotes') && !page.includes('adminClient') && !page.includes('SERVICE_ROLE'), 'sem orçamentos e sem service-role')
+  assert.ok(client.includes("'use client'"), 'client component')
+  assert.ok(!/Aceit|Recus|Receita/.test(client), 'sem aceites, recusas ou receita')
 })
 
 // ─── 10. Navegação ───────────────────────────────────────────────────────────
