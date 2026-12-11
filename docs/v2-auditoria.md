@@ -110,13 +110,13 @@
 
 **Defeitos e lacunas em relação ao plano:**
 1. **Corrigidos na PR 72:** o proxy bloqueava o script, as três chamadas mandavam `token` e havia dados internos em `public/`.
-2. **O paciente não consegue aceitar nem dizer "Tenho dúvidas" (D3).** A única ação é o WhatsApp. O plano pede "Aceitar" e "Tenho dúvidas" → `em_analise` + notificação ao atendente.
+2. **Decidido em 11/12: o paciente não aceita, recusa nem marca dúvida na página.** Ele responde na conversa do WhatsApp e a equipe muda o status à mão (negociação, aceito, recusado). A página só tem o botão do WhatsApp, o que substitui o D3 do plano. Consequência: a equipe precisa conseguir desfazer um status final marcado por engano (hoje a rota devolve 409).
 3. **Faltam:**
    - o visualizado por JS (D4), com a rota `/api/orcamento/visualizado`;
    - a página de link expirado e a extensão de validade (D2);
    - o reenvio de link (D6);
    - o domínio `orc.vittadesk.com.br` (D5);
-   - os status novos em todo o código (D7).
+   - os status em todo o código (D7), sem `em_analise` vindo do paciente.
 4. **A 162 foi reescrita várias vezes.** Um ambiente que rodou a versão antiga (o Teste) pode ter ficado com triggers que quebram UPDATE em `units`/`products`.
 5. **A 163 apaga `quote_templates.age_group`:** é destrutiva e exige aprovação específica e backup.
 6. **Fallback entre unidades:** se a unidade não tem produtos, a página busca produtos de qualquer unidade.
@@ -152,7 +152,7 @@ Cada etapa é uma PR, validada na unidade Teste. Itu e Salto não mudam até a v
 | 0 | Urgente | **PR 72** (orçamento). Aplicar a **157** em produção. Ligar a proteção de branch | aprovação para a 157 |
 | 1 | Base do banco | Restaurar a 159 e criar uma migração nova com CHECK de gatilhos completo, `gerar_webhook_token` corrigida, grants e policies (`unidade_configs`, conhecimento, ações, `unit_features` por rota do servidor), `buscar_campanha_por_utm` VOLATILE, 166 na ordem pós-restore, testes de banco que faltam, tipos | — |
 | 2 | Motor A | Rota de eventos no servidor; um motor por unidade conforme a flag; origem e profundidade na cascata; ações novas pelas regras de `leads.ts`; webhook de entrada com cliente admin e lead da unidade; SSRF; cron único e com limite; lint e build (`--webpack` ou remover) | 1 |
-| 3 | Orçamento D | Aceitar, "Tenho dúvidas", visualizado por JS, expirado e extensão de validade, reenvio, status novos. Domínio próprio depois, com a Infra | PR 72 |
+| 3 | Orçamento D | Visualizado por JS, expirado e extensão de validade, reenvio, status, desfazer status final pela equipe. Sem ação do paciente na página. Domínio próprio depois, com a Infra | PR 72 |
 | 4 | Campanhas C | Dashboard, payload correto da Meta com hash e consentimento, token cifrado, webhook de entrada seguro | 1, 2 |
 | 5 | Agentes B | Os 15 itens acima, na ordem de risco (cascata, chave, LGPD, leitura da conversa, sugestões, validação, custo e janela, prompt, desfazer, telas, adoção) | 1, 2, decisão do parecer LGPD |
 | 6 | Dashboard E | E1 primeiro (fonte única), depois os painéis; Assistente só depois da B | 4, 5 |
@@ -162,7 +162,7 @@ Cada etapa é uma PR, validada na unidade Teste. Itu e Salto não mudam até a v
 
 - [ ] Aplicar a 157 em produção agora (a tela de agendamentos já está no ar quebrada) ou retirar a tela até a virada.
 - [ ] Onde guardar segredos (chave de IA, token da Meta): Vault no banco ou cifra no servidor.
-- [ ] Página do orçamento: manter "Agendar pelo WhatsApp" como ação principal e acrescentar "Aceitar" e "Tenho dúvidas" (o plano), ou só o WhatsApp.
+- [x] Página do orçamento: só o WhatsApp; a equipe muda o status à mão (11/12).
 - [ ] Com `AUTOMACAO_V2_ATIVA` ligada, o motor antigo para por completo naquela unidade (recomendado) ou só nos gatilhos que a V2 cobre.
 - [ ] Parecer LGPD antes de enviar qualquer conversa ao LLM (B) e qualquer dado à Meta (C).
 - [ ] A 163 (apaga `age_group`): aplicar com backup ou desistir.
