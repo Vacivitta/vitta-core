@@ -54,7 +54,11 @@ test('meta: o token gravado é cifrado e volta igual; texto puro antigo ainda l�
 
 test('painel: leads e orçamentos contam por campanha; receita só para gestor', () => {
   const campanhas = [{ id: 'c1', nome: 'Gripe', plataforma: 'meta', ativa: true }, { id: 'c2', nome: 'HPV', plataforma: 'google', ativa: true }]
-  const leads = [{ id: 'l1', campanha_id: 'c1' }, { id: 'l2', campanha_id: 'c1' }, { id: 'l3', campanha_id: 'c2' }]
+  const leads = [
+    { id: 'l1', campanha_id: 'c1', status: 'ganho', valor_negociado: null, valor_proposta: null },
+    { id: 'l2', campanha_id: 'c1', status: 'perdido', valor_negociado: 500, valor_proposta: null },
+    { id: 'l3', campanha_id: 'c2', status: 'ganho', valor_negociado: 120, valor_proposta: 90 },
+  ]
   const orcamentos = [
     { lead_id: 'l1', status: 'aceito', total_calculado: 200, enviado_em: '2026-12-01' },
     { lead_id: 'l2', status: 'recusado', total_calculado: 90, enviado_em: '2026-12-01' },
@@ -63,8 +67,10 @@ test('painel: leads e orçamentos contam por campanha; receita só para gestor',
   ]
   const gestor = agregarCampanhas(campanhas, leads, orcamentos, { verReceita: true })
   assert.deepStrictEqual(gestor.find(c => c.campanha_id === 'c1'),
-    { campanha_id: 'c1', nome: 'Gripe', plataforma: 'meta', ativa: true, leads: 2, enviados: 2, aceitos: 1, recusados: 1, receita: 200 })
-  assert.strictEqual(gestor.find(c => c.campanha_id === 'c2').enviados, 0)
+    { campanha_id: 'c1', nome: 'Gripe', plataforma: 'meta', ativa: true, leads: 2, enviados: 2, aceitos: 1, recusados: 1, ganhos: 1, receita: 200 })
+  const c2 = gestor.find(c => c.campanha_id === 'c2')
+  assert.strictEqual(c2.enviados, 0)
+  assert.strictEqual(c2.receita, 120, 'o valor negociado vale mais que o orçamento (regra única do valor)')
 
   const atendente = agregarCampanhas(campanhas, leads, orcamentos, { verReceita: false })
   assert.ok(atendente.every(c => c.receita === null))

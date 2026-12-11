@@ -4,6 +4,7 @@ import { useDroppable } from '@dnd-kit/core'
 import { SortableContext, verticalListSortingStrategy, type SortingStrategy } from '@dnd-kit/sortable'
 import type { LeadKanban, FunnelStage } from '@/types/database'
 import LeadCard from './LeadCard'
+import { valorDoNegocio } from '@/lib/valor-negocio'
 
 interface Props {
   stage: FunnelStage
@@ -33,7 +34,7 @@ const fmt = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL',
 export default function KanbanColumn({ stage, leads, onLeadClick, onAddLead, unreadByLead = {}, lastMsgByLead = {}, lastDirByLead = {}, alertaPorResposta = false, tagsByLead = {}, onMarkUnread, now, destacada = false, reordenavel = false }: Props) {
   const { setNodeRef } = useDroppable({ id: stage.id })
 
-  const totalValue  = leads.reduce((sum, l) => sum + (l.valor_negociado ?? l.valor_proposta ?? (Number(l.valor_orcamentos) || 0)), 0)
+  const totalValue  = leads.reduce((sum, l) => sum + (valorDoNegocio(l.valor_negociado, l.valor_proposta, l.valor_orcamentos) ?? 0), 0)
   const stageUnread = leads.reduce((sum, l) => sum + (unreadByLead[l.id] ?? 0), 0)
 
   // Os leads já chegam ordenados pelo KanbanBoard (critério escolhido no funil)

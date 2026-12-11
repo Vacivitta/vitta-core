@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   avancou, cicloDias, contatosNoPeriodo, etapaDaPerda, indicadores, montarPainelNegocios, movimentosPorLead, passagemPorEtapa,
-  perdasPorEtapa, perdasPorMotivo, rankingResponsaveis, taxa, tempoPorEtapa, valorGanho,
+  perdasPorEtapa, perdasPorMotivo, rankingResponsaveis, taxa, tempoPorEtapa, valorGanho, ultimosMeses, valorGanhoPorMes,
 } from '../src/lib/dashboard/negocios.ts'
 import { janelaDoPeriodo, lerFiltros, queryDosFiltros } from '../src/lib/dashboard/filtros.ts'
 
@@ -78,16 +78,20 @@ test('ciclo: ganho_em nulo ou antes da criação não entra', () => {
   assert.equal(cicloDias(lead({ ganho_em: '2026-10-10T12:00:00Z' })), 0)
 })
 
-test('valor ganho: último orçamento aceito por lead; ganho sem orçamento contado à parte', () => {
-  const ganhos = [lead({ id: 'a', status: 'ganho' }), lead({ id: 'b', status: 'ganho' })]
+test('valor ganho: a regra do card do funil (negociado → proposta → orçamentos ativos)', () => {
+  const ganhos = ['a', 'b', 'c', 'd'].map(id => lead({ id, status: 'ganho' }))
+  const q = (lead_id, status, total_calculado) => ({ lead_id, status, total_calculado, criado_em: '2026-10-01T00:00:00Z', aceito_em: null })
   const r = valorGanho(ganhos, [
-    { lead_id: 'a', status: 'aceito', total_calculado: 100, criado_em: '2026-01-01T00:00:00Z', aceito_em: '2026-01-02T00:00:00Z' },
-    { lead_id: 'a', status: 'aceito', total_calculado: 300, criado_em: '2026-10-01T00:00:00Z', aceito_em: '2026-10-02T00:00:00Z' },
-    { lead_id: 'a', status: 'recusado', total_calculado: 999, criado_em: '2026-10-03T00:00:00Z', aceito_em: null },
-    { lead_id: 'b', status: 'enviado', total_calculado: 50, criado_em: '2026-10-03T00:00:00Z', aceito_em: null },
-    { lead_id: null, status: 'aceito', total_calculado: 70, criado_em: '2026-10-03T00:00:00Z', aceito_em: null },
+    { lead_id: 'a', valor_negociado: 250, valor_proposta: 400 },
+    { lead_id: 'b', valor_negociado: null, valor_proposta: 180 },
+    { lead_id: 'fora', valor_negociado: 9999, valor_proposta: null },
+  ], [
+    q('a', 'aceito', 300),
+    q('c', 'aceito', 100), q('c', 'enviado', 50), q('c', 'recusado', 999), q('c', 'expirado', 999),
+    q(null, 'aceito', 70),
   ])
-  assert.deepEqual(r, { total: 300, comOrcamento: 1, semOrcamento: 1 })
+  // a: negociado 250 (não o aceito 300); b: proposta 180; c: 100+50; d: sem valor
+  assert.deepEqual(r, { total: 580, comValor: 3, semValor: 1 })
 })
 
 test('perdas por motivo: sem motivo vira "Não informado"', () => {
@@ -217,6 +221,7 @@ test('painel: abertos por etapa e movimentos de leads fora do filtro ignorados',
     movimentos: [mv('a', 'novo', 'contato', '2026-10-11T00:00:00Z'), mv('zz', 'novo', 'contato', '2026-10-11T00:00:00Z')],
     etapas: ETAPAS,
     funis: [{ id: 'f', nome: 'Vendas' }, { id: 'vazio', nome: 'Sem etapas' }],
+    negociacoes: [],
     orcamentos: [],
     janela: MES,
   })
@@ -248,4 +253,19 @@ test('contatos: perdidos fora; origem dos novos do período', () => {
     lead({ id: 'd', origem: 'Site', status: 'perdido' }),
   ], MES)
   assert.deepEqual(r, { ativos: 3, novos: 2, porOrigem: [{ rotulo: 'Instagram', total: 1 }, { rotulo: 'Não informada', total: 1 }] })
+})
+
+test('metas: valor ganho por mês no fuso de Brasília, pela regra única do valor', () => {
+  assert.deepEqual(ultimosMeses(new Date('2026-12-01T02:00:00Z'), 3, 'America/Sao_Paulo'), ['2026-09', '2026-10', '2026-11'],
+    '02:00 UTC de 1º/12 ainda é novembro em Brasília')
+  assert.deepEqual(ultimosMeses(new Date('2027-01-15T12:00:00Z'), 2, 'America/Sao_Paulo'), ['2026-12', '2027-01'])
+  const leads = [
+    lead({ id: 'a', status: 'ganho', ganho_em: '2026-11-30T23:30:00-03:00' }),
+    lead({ id: 'b', status: 'ganho', ganho_em: '2026-12-01T00:10:00-03:00' }),
+    lead({ id: 'c', status: 'perdido', perdido_em: '2026-12-02T00:00:00Z' }),
+    lead({ id: 'd', status: 'ganho', ganho_em: null }),
+  ]
+  const negociacoes = ['a', 'b', 'c', 'd'].map(id => ({ lead_id: id, valor_negociado: 100, valor_proposta: null }))
+  assert.deepEqual(valorGanhoPorMes(leads, negociacoes, [], ['2026-11', '2026-12'], 'America/Sao_Paulo'),
+    [{ mes: '2026-11', valor: 100 }, { mes: '2026-12', valor: 100 }])
 })

@@ -54,7 +54,7 @@ test('linha exportada: nomes, status, motivo, cliente, tags do cliente e das con
     is_converted: true, responsavel_id: 'r', campos: { valor: 1234.5, evento: '2026-03-05' }, created_at: '2026-01-10T15:00:00Z',
     arquivado: false, arquivado_motivo: null,
   }
-  assert.deepEqual(cabecalhoExportacao(campos).slice(-4), ['Valor', 'Evento', 'Criado em', 'Arquivado'])
+  assert.deepEqual(cabecalhoExportacao(campos).slice(-5), ['Valor', 'Evento', 'Criado em', 'Arquivado', 'Valor do negócio'])
   assert.deepEqual(cabecalhoExportacao(campos).slice(10, 13), ['Responsável', 'Tags do cliente', 'Tags das conversas'])
   const linha = linhaExportacao(lead, ctx)
   assert.deepEqual(linha.slice(0, 13), [
@@ -67,6 +67,12 @@ test('linha exportada: nomes, status, motivo, cliente, tags do cliente e das con
   assert.equal(linha[16], '')
   assert.equal(linhaExportacao({ ...lead, arquivado: true, arquivado_motivo: 'Spam' }, ctx)[16], 'Spam')
   assert.equal(linhaExportacao({ ...lead, arquivado: true, arquivado_motivo: null }, ctx)[16], 'Sim')
+  // Valor do negócio: a regra do card do funil
+  const valor = l => linhaExportacao({ ...lead, ...l }, ctx)[17].replace(/\s/g, ' ')
+  assert.equal(valor({}), '')
+  assert.equal(valor({ negociacao: { valor_negociado: 250, valor_proposta: 400 } }), 'R$ 250,00')
+  assert.equal(valor({ negociacao: [{ valor_negociado: null, valor_proposta: 400 }] }), 'R$ 400,00')
+  assert.equal(valor({ orcamentos: [{ status: 'aceito', total_calculado: 100 }, { status: 'recusado', total_calculado: 900 }] }), 'R$ 100,00')
 
   const csv = gerarCsv([cabecalhoExportacao(campos), linha])
   const [, lida] = lerCsv(csv).registros
