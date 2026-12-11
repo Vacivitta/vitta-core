@@ -104,7 +104,8 @@ export async function GET(_req: Request, { params }: RouteContext) {
   // Buscar produtos do catálogo que correspondem aos itens do orçamento.
   // Prefere a unidade do orçamento; se ela não tiver nada semeado, usa outra.
   const productNames = quote.items.map(i => i.nome_snapshot).filter(Boolean)
-  const productCols = 'nome,slug,categoria,cor,descricao,protege_contra,aplicacao,tipo_vacina,imagem,imagem_fit'
+  // nome_exibicao e marca: migração 171 (aplicar antes de publicar este código)
+  const productCols = 'nome,nome_exibicao,marca,slug,categoria,cor,descricao,protege_contra,aplicacao,tipo_vacina,imagem,imagem_fit'
   const { data: unitProducts } = await supabase
     .from('products')
     .select(productCols)
@@ -122,8 +123,8 @@ export async function GET(_req: Request, { params }: RouteContext) {
       return {
         produto_vittadesk: String(p.nome),
         slug: String(p.slug ?? ''),
-        nome: String(p.nome),
-        marca: '',
+        nome: String(p.nome_exibicao || p.nome),
+        marca: p.marca ? String(p.marca) : '',
         categoria: String(p.categoria ?? 'Vacina'),
         cor: String(p.cor ?? '#1673e6'),
         descricao: p.descricao ? String(p.descricao) : '',

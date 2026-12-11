@@ -675,8 +675,8 @@ export default function TemplatesClient({ currentUser, initialTemplates }: Props
       <header className="bg-white border-b border-gray-200 px-6 py-4 shrink-0">
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-base font-semibold text-gray-900">Templates de Orçamento</h1>
-            <p className="text-xs text-gray-400 mt-0.5">Configure o visual dos PDFs — faça upload das imagens de cada página do seu template</p>
+            <h1 className="text-base font-semibold text-gray-900">Modelos de orçamento</h1>
+            <p className="text-xs text-gray-400 mt-0.5">A validade padrão e os textos de cada modelo. O visual do link do paciente vem das abas Unidade e Vacinas.</p>
           </div>
           <div className="flex items-center gap-2">
             <span className="text-xs text-amber-700 bg-amber-50 border border-amber-100 rounded-xl px-3 py-1.5">
