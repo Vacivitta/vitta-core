@@ -24,7 +24,7 @@ END $$;
 -- 1. campanhas
 -- ═══════════════════════════════════════════════════════════════════════════════
 
-CREATE TABLE public.campanhas (
+CREATE TABLE IF NOT EXISTS public.campanhas (
   id                uuid            PRIMARY KEY DEFAULT gen_random_uuid(),
   unit_id           uuid            NOT NULL REFERENCES public.units (id) ON DELETE CASCADE,
   nome              text            NOT NULL CHECK (length(btrim(nome)) > 0),
@@ -44,9 +44,9 @@ CREATE TABLE public.campanhas (
   atualizado_em     timestamptz     NOT NULL DEFAULT now()
 );
 
-CREATE INDEX campanhas_unit_id    ON public.campanhas (unit_id);
-CREATE INDEX campanhas_utm        ON public.campanhas (utm_source, utm_campaign) WHERE utm_source IS NOT NULL AND utm_campaign IS NOT NULL;
-CREATE INDEX campanhas_plataforma ON public.campanhas (plataforma);
+CREATE INDEX IF NOT EXISTS campanhas_unit_id    ON public.campanhas (unit_id);
+CREATE INDEX IF NOT EXISTS campanhas_utm        ON public.campanhas (utm_source, utm_campaign) WHERE utm_source IS NOT NULL AND utm_campaign IS NOT NULL;
+CREATE INDEX IF NOT EXISTS campanhas_plataforma ON public.campanhas (plataforma);
 
 ALTER TABLE public.campanhas ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.campanhas FROM PUBLIC, anon, authenticated;
@@ -54,6 +54,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.campanhas TO authenticated;
 GRANT ALL ON public.campanhas TO service_role;
 
 -- Gestor e admin gerenciam campanhas da unidade
+DROP POLICY IF EXISTS campanhas_rw ON public.campanhas;
 CREATE POLICY campanhas_rw ON public.campanhas AS PERMISSIVE FOR ALL TO authenticated
   USING (
     (SELECT is_global_admin())
@@ -75,7 +76,7 @@ CREATE TRIGGER campanhas_atualizado_em
 -- 2. lead_campanhas
 -- ═══════════════════════════════════════════════════════════════════════════════
 
-CREATE TABLE public.lead_campanhas (
+CREATE TABLE IF NOT EXISTS public.lead_campanhas (
   id                  uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
   lead_id             uuid        NOT NULL REFERENCES public.leads (id) ON DELETE CASCADE,
   campanha_id         uuid        NULL REFERENCES public.campanhas (id) ON DELETE SET NULL,
@@ -87,9 +88,9 @@ CREATE TABLE public.lead_campanhas (
   UNIQUE (lead_id, origem)
 );
 
-CREATE INDEX lead_campanhas_lead_id     ON public.lead_campanhas (lead_id);
-CREATE INDEX lead_campanhas_campanha_id ON public.lead_campanhas (campanha_id) WHERE campanha_id IS NOT NULL;
-CREATE INDEX lead_campanhas_origem      ON public.lead_campanhas (origem);
+CREATE INDEX IF NOT EXISTS lead_campanhas_lead_id     ON public.lead_campanhas (lead_id);
+CREATE INDEX IF NOT EXISTS lead_campanhas_campanha_id ON public.lead_campanhas (campanha_id) WHERE campanha_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS lead_campanhas_origem      ON public.lead_campanhas (origem);
 
 ALTER TABLE public.lead_campanhas ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.lead_campanhas FROM PUBLIC, anon, authenticated;
@@ -98,6 +99,7 @@ GRANT ALL ON public.lead_campanhas TO service_role;
 
 -- Qualquer usuário autenticado da unidade pode ler; só service_role escreve
 -- (atribuição é feita no servidor, não pelo cliente)
+DROP POLICY IF EXISTS lead_campanhas_r ON public.lead_campanhas;
 CREATE POLICY lead_campanhas_r ON public.lead_campanhas AS PERMISSIVE FOR SELECT TO authenticated
   USING (
     lead_id IN (SELECT l.id FROM public.leads l
@@ -108,7 +110,7 @@ CREATE POLICY lead_campanhas_r ON public.lead_campanhas AS PERMISSIVE FOR SELECT
 -- 3. meta_eventos_fila
 -- ═══════════════════════════════════════════════════════════════════════════════
 
-CREATE TABLE public.meta_eventos_fila (
+CREATE TABLE IF NOT EXISTS public.meta_eventos_fila (
   id                uuid            PRIMARY KEY DEFAULT gen_random_uuid(),
   unit_id           uuid            NOT NULL REFERENCES public.units (id) ON DELETE CASCADE,
   evento_tipo       text            NOT NULL CHECK (evento_tipo IN (
@@ -121,8 +123,8 @@ CREATE TABLE public.meta_eventos_fila (
   criado_em         timestamptz     NOT NULL DEFAULT now()
 );
 
-CREATE INDEX meta_eventos_fila_unit_prox ON public.meta_eventos_fila (unit_id, proxima_tentativa) WHERE tentativas < max_tentativas;
-CREATE INDEX meta_eventos_fila_criado    ON public.meta_eventos_fila (criado_em);
+CREATE INDEX IF NOT EXISTS meta_eventos_fila_unit_prox ON public.meta_eventos_fila (unit_id, proxima_tentativa) WHERE tentativas < max_tentativas;
+CREATE INDEX IF NOT EXISTS meta_eventos_fila_criado    ON public.meta_eventos_fila (criado_em);
 
 ALTER TABLE public.meta_eventos_fila ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.meta_eventos_fila FROM PUBLIC, anon, authenticated;

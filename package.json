@@ -9,7 +9,7 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit --skipLibCheck",
-    "test": "npx tsx --test tests/*.test.mjs tests/automacoes-v2/*.test.mjs",
+    "test": "node --test tests/*.test.mjs tests/automacoes-v2/*.test.mjs",
     "test:db": "bash tests/db/run.sh"
   },
   "dependencies": {

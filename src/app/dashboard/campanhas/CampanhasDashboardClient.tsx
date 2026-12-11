@@ -37,8 +37,8 @@ export default function CampanhasDashboardClient({ campanhas: iniciais, unitId, 
   const [periodo, setPeriodo] = useState(periodoInicial)
   const [carregando, setCarregando] = useState(true)
 
+  // carregando nasce true e é ligado no clique do período (não no efeito)
   const fetchDados = useCallback(async (per: string) => {
-    setCarregando(true)
     try {
       const res = await fetch(`/api/dashboard/campanhas?periodo=${per}`)
       if (!res.ok) throw new Error()
@@ -52,6 +52,7 @@ export default function CampanhasDashboardClient({ campanhas: iniciais, unitId, 
   }, [unitId])
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- busca na API; o estado só muda depois do await
     fetchDados(periodo)
   }, [periodo, fetchDados])
 
@@ -72,7 +73,7 @@ export default function CampanhasDashboardClient({ campanhas: iniciais, unitId, 
       {/* Filtro de período */}
       <div style={{ display: 'flex', gap: 6, marginBottom: 20 }}>
         {PERIODOS.map(p => (
-          <button key={p.chave} onClick={() => setPeriodo(p.chave)}
+          <button key={p.chave} onClick={() => { if (p.chave !== periodo) { setCarregando(true); setPeriodo(p.chave) } }}
             style={{
               padding: '6px 14px', borderRadius: 999, border: 'none', cursor: 'pointer',
               fontSize: 12, fontWeight: periodo === p.chave ? 700 : 500,

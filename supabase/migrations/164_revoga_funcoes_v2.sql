@@ -20,9 +20,9 @@ GRANT  EXECUTE ON FUNCTION public.fn_pausar_agentes_correcao_obrigatoria() TO se
 REVOKE EXECUTE ON FUNCTION public.buscar_conhecimento_agente(uuid, text, int) FROM PUBLIC, anon;
 GRANT  EXECUTE ON FUNCTION public.buscar_conhecimento_agente(uuid, text, int) TO authenticated;
 
--- 161 — utilitários de campanha (servidor apenas)
-REVOKE EXECUTE ON FUNCTION public.buscar_campanha_por_utm(uuid, text, text) FROM PUBLIC, anon;
-GRANT  EXECUTE ON FUNCTION public.buscar_campanha_por_utm(uuid, text, text) TO authenticated, service_role;
+-- 161 — utilitários de campanha (servidor apenas; a 167 fecha buscar_campanha_por_utm para authenticated)
+REVOKE EXECUTE ON FUNCTION public.buscar_campanha_por_utm(uuid, text, text) FROM PUBLIC, anon, authenticated;
+GRANT  EXECUTE ON FUNCTION public.buscar_campanha_por_utm(uuid, text, text) TO service_role;
 
 REVOKE EXECUTE ON FUNCTION public.atribuir_campanha_lead(uuid, uuid, text, text, text, jsonb) FROM PUBLIC, anon;
 GRANT  EXECUTE ON FUNCTION public.atribuir_campanha_lead(uuid, uuid, text, text, text, jsonb) TO service_role;

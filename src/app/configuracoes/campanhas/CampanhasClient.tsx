@@ -1,9 +1,9 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { Campanha, CampanhaPlataforma } from '@/types/database'
+import { CAMPANHA_COLUNAS, type Campanha, type CampanhaPlataforma } from '@/types/database'
 
 // ── Constantes ────────────────────────────────────────────────────────────────
 
@@ -55,12 +55,7 @@ export default function CampanhasClient({ campanhas: iniciais, unitId, isGestor 
   const [form, setForm] = useState<FormData>(FORM_INICIAL)
   const [salvando, setSalvando] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
-  const [metaConectada, setMetaConectada] = useState(false)
-
-  // Verifica se alguma campanha tem pixel_id preenchido (conexão Meta ativa)
-  useEffect(() => {
-    setMetaConectada(campanhas.some(c => c.pixel_id && c.access_token_meta))
-  }, [campanhas])
+  const metaConectada = campanhas.some(c => c.meta_conectada)
 
   function abrirForm() {
     setForm(FORM_INICIAL)
@@ -78,7 +73,7 @@ export default function CampanhasClient({ campanhas: iniciais, unitId, isGestor 
       utm_content: c.utm_content ?? '',
       utm_term: c.utm_term ?? '',
       pixel_id: c.pixel_id ?? '',
-      access_token_meta: c.access_token_meta ?? '',
+      access_token_meta: '',
       gasto_diario: c.gasto_diario?.toString() ?? '',
     })
     setEditando(c.id)
@@ -106,24 +101,42 @@ export default function CampanhasClient({ campanhas: iniciais, unitId, isGestor 
       utm_content: form.utm_content.trim() || null,
       utm_term: form.utm_term.trim() || null,
       pixel_id: form.pixel_id.trim() || null,
-      access_token_meta: form.access_token_meta.trim() || null,
       gasto_diario: form.gasto_diario ? parseFloat(form.gasto_diario) : null,
       ativa: true,
     }
 
     let result
     if (editando) {
-      result = await supabase.from('campanhas').update(payload).eq('id', editando).select().maybeSingle()
+      result = await supabase.from('campanhas').update(payload).eq('id', editando).select(CAMPANHA_COLUNAS).maybeSingle()
     } else {
-      result = await supabase.from('campanhas').insert(payload).select().maybeSingle()
+      result = await supabase.from('campanhas').insert(payload).select(CAMPANHA_COLUNAS).maybeSingle()
+    }
+
+    if (result.error || !result.data) {
+      setSalvando(false)
+      setErro(result.error?.message ?? 'Não foi possível salvar a campanha.')
+      return
+    }
+
+    // O token da Meta não passa pelo navegador para o banco: vai pela rota do
+    // servidor. Em branco na edição = manter o que está salvo.
+    const token = form.access_token_meta.trim()
+    if (token) {
+      const r = await fetch(`/api/campanhas/${result.data.id}/token`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token }),
+      })
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok) {
+        setSalvando(false)
+        setErro(`Campanha salva, mas o token não: ${j.error ?? 'erro desconhecido'}`)
+        return
+      }
+      result.data = { ...result.data, meta_conectada: j.meta_conectada }
     }
 
     setSalvando(false)
-
-    if (result.error) {
-      setErro(result.error.message)
-      return
-    }
 
     if (editando) {
       setCampanhas(prev => prev.map(c => c.id === editando ? { ...c, ...result.data } : c))
@@ -248,7 +261,7 @@ export default function CampanhasClient({ campanhas: iniciais, unitId, isGestor 
             <div>
               <label style={{ fontSize: 11, color: '#9AA79C', fontWeight: 600 }}>Access Token Meta</label>
               <input type="password" value={form.access_token_meta} onChange={e => setForm(p => ({ ...p, access_token_meta: e.target.value }))}
-                placeholder="EAA..." style={{ width: '100%', padding: '8px 10px', border: `1px solid ${'#EBE7DA'}`, borderRadius: 11, fontSize: 13, marginTop: 2 }} />
+                placeholder={editando && campanhas.find(c => c.id === editando)?.meta_conectada ? 'Token salvo — preencha só para trocar' : 'EAA...'} style={{ width: '100%', padding: '8px 10px', border: `1px solid ${'#EBE7DA'}`, borderRadius: 11, fontSize: 13, marginTop: 2 }} />
             </div>
             <div style={{ gridColumn: '1 / -1' }}>
               <label style={{ fontSize: 11, color: '#9AA79C', fontWeight: 600 }}>Gasto diário (R$)</label>
@@ -271,7 +284,7 @@ export default function CampanhasClient({ campanhas: iniciais, unitId, isGestor 
       <div style={{ background: '#FFFFFF', border: `1px solid ${'#EBE7DA'}`, borderRadius: 16, overflow: 'hidden' }}>
         {campanhas.length === 0 ? (
           <div style={{ padding: 40, textAlign: 'center', color: '#9AA79C', fontSize: 13 }}>
-            Nenhuma campanha cadastrada. Clique em "Nova campanha" para começar.
+            Nenhuma campanha cadastrada. Clique em &ldquo;Nova campanha&rdquo; para começar.
           </div>
         ) : (
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>

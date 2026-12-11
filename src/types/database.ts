@@ -857,6 +857,8 @@ export interface AutomacaoFluxo {
   /** De onde veio o fluxo (a regra do motor atual); null quando o gestor criou */
   origem:          'wa_timed_automations' | 'quote_automations' | 'arquivamento' | null
   origem_id:       string | null
+  /** Token da URL do gatilho webhook (migração 166); null nos outros gatilhos */
+  webhook_token:   string | null
 }
 
 export type ResultadoExecucaoAutomacao =
@@ -1193,12 +1195,17 @@ export interface Campanha {
   utm_content:     string | null
   utm_term:        string | null
   pixel_id:        string | null
-  access_token_meta: string | null  // TEXT puro — criptografia é responsabilidade do operador
   gasto_diario:    number | null
   ativa:           boolean
   criado_em:       string
   atualizado_em:   string
+  /** Tem pixel e token da Meta. O token (access_token_meta) só o servidor lê (migração 167). */
+  meta_conectada:  boolean
 }
+
+/** As colunas de campanhas que a sessão do usuário pode ler (sem o token da Meta). */
+export const CAMPANHA_COLUNAS =
+  'id, unit_id, nome, plataforma, utm_source, utm_medium, utm_campaign, utm_content, utm_term, pixel_id, gasto_diario, ativa, criado_em, atualizado_em, meta_conectada'
 
 export type LeadCampanhaOrigem = 'utm' | 'pixel' | 'qr_code' | 'direto'
 
@@ -1225,6 +1232,8 @@ export interface MetaEventoFila {
   proxima_tentativa: string
   erro:             string | null
   criado_em:        string
+  /** Campanha de onde saem pixel e token (migração 165) */
+  campanha_id:      string | null
 }
 
 // Meta Conversions API event mapping

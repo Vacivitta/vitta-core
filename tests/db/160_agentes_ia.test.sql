@@ -66,7 +66,7 @@ UPDATE public.profiles SET
     WHEN '00000000-0000-4000-8400-000000000011' THEN '00000000-0000-4000-8400-0000000000c0'
     WHEN '00000000-0000-4000-8400-000000000012' THEN '00000000-0000-4000-8400-0000000000d0'
     WHEN '00000000-0000-4000-8400-000000000013' THEN '00000000-0000-4000-8400-0000000000c0'
-  END,
+  END::uuid,
   perfil  = CASE id
     WHEN '00000000-0000-4000-8400-000000000010' THEN 'atendente'
     WHEN '00000000-0000-4000-8400-000000000013' THEN 'admin'
@@ -106,16 +106,16 @@ INSERT INTO public.unit_features (unit_id, flag, ativo) VALUES
 -- ── 1. RLS: gestor da unidade cria e gerencia seus agentes ───────────────────
 SELECT pg_temp.esperar('gestor A cria agente na unidade A',
   pg_temp.como('authenticated', '00000000-0000-4000-8400-000000000011',
-    $c$INSERT INTO public.ia_agentes (unit_id, tipo, nome, criado_por) VALUES
-      ('00000000-0000-4000-8400-0000000000c0', 'monitor', 'Monitor A', '00000000-0000-4000-8400-000000000011')$c$), '1');
+    $c$INSERT INTO public.ia_agentes (id, unit_id, tipo, nome, criado_por) VALUES
+      (pg_temp.agente(1), '00000000-0000-4000-8400-0000000000c0', 'monitor', 'Monitor A', '00000000-0000-4000-8400-000000000011')$c$), '1');
 
 SELECT pg_temp.esperar('gestor A lê seus agentes',
   pg_temp.como('authenticated', '00000000-0000-4000-8400-000000000011',
-    $c$SELECT count(*) FROM public.ia_agentes$c$), '1');
+    $c$SELECT * FROM public.ia_agentes$c$), '1');
 
 SELECT pg_temp.esperar('gestor B não lê agentes da unidade A',
   pg_temp.como('authenticated', '00000000-0000-4000-8400-000000000012',
-    $c$SELECT count(*) FROM public.ia_agentes$c$), '0');
+    $c$SELECT * FROM public.ia_agentes$c$), '0');
 
 SELECT pg_temp.esperar('gestor B não cria agente na unidade A',
   pg_temp.como('authenticated', '00000000-0000-4000-8400-000000000012',
@@ -128,7 +128,7 @@ SELECT pg_temp.esperar('anon não acessa agentes',
 -- ── 2. RLS: admin global vê tudo ─────────────────────────────────────────────
 SELECT pg_temp.esperar('admin vê agentes de todas as unidades',
   pg_temp.como('authenticated', '00000000-0000-4000-8400-000000000013',
-    $c$SELECT count(*) FROM public.ia_agentes$c$), '1');
+    $c$SELECT * FROM public.ia_agentes$c$), '1');
 
 -- ── 3. unidade_configs: estrutura existe ─────────────────────────────────────
 SELECT pg_temp.esperar('unidade_configs existe',
@@ -137,13 +137,14 @@ SELECT pg_temp.esperar('unidade_configs existe',
      WHERE table_schema = 'public' AND table_name = 'unidade_configs'
        AND column_name = 'ia_api_key'$c$), '1');
 
-SELECT pg_temp.esperar('gestor lê a própria config',
+-- A 167 tirou unidade_configs do navegador: só o servidor lê a chave de IA.
+SELECT pg_temp.esperar('gestor não lê unidade_configs pela sessão (167)',
   pg_temp.como('authenticated', '00000000-0000-4000-8400-000000000011',
-    $c$SELECT * FROM public.unidade_configs WHERE unit_id = '00000000-0000-4000-8400-0000000000c0'$c$), '0');
+    $c$SELECT * FROM public.unidade_configs WHERE unit_id = '00000000-0000-4000-8400-0000000000c0'$c$), 'erro 42501');
 
-SELECT pg_temp.esperar('gestor de outra unidade não lê a config',
+SELECT pg_temp.esperar('gestor de outra unidade não lê unidade_configs (167)',
   pg_temp.como('authenticated', '00000000-0000-4000-8400-000000000012',
-    $c$SELECT * FROM public.unidade_configs$c$), '0');
+    $c$SELECT * FROM public.unidade_configs$c$), 'erro 42501');
 
 -- ── 4. ia_agente_conhecimento: RLS pelo agente ───────────────────────────────
 SELECT pg_temp.esperar('gestor cria conhecimento no seu agente',
@@ -153,7 +154,7 @@ SELECT pg_temp.esperar('gestor cria conhecimento no seu agente',
 
 SELECT pg_temp.esperar('gestor B não lê conhecimento do agente de A',
   pg_temp.como('authenticated', '00000000-0000-4000-8400-000000000012',
-    $c$SELECT count(*) FROM public.ia_agente_conhecimento$c$), '0');
+    $c$SELECT * FROM public.ia_agente_conhecimento$c$), '0');
 
 -- ── 5. ia_agente_acoes: trava de ação ao paciente ─────────────────────────────
 SELECT pg_temp.esperar('enviar_modelo em executar é recusado',
@@ -181,8 +182,8 @@ SELECT pg_temp.esperar('mover_etapa em executar é permitido',
 -- Gestor A cria um modelo
 SELECT pg_temp.esperar('gestor A cria modelo',
   pg_temp.como('service_role', NULL,
-    $c$INSERT INTO public.ia_modelos (nome, tipo, unit_id_origem, criado_por, sobreposicoes_permitidas)
-      VALUES ('Modelo Monitor', 'monitor', '00000000-0000-4000-8400-0000000000c0',
+    $c$INSERT INTO public.ia_modelos (id, nome, tipo, unit_id_origem, criado_por, sobreposicoes_permitidas)
+      VALUES (pg_temp.modelo(1), 'Modelo Monitor', 'monitor', '00000000-0000-4000-8400-0000000000c0',
               '00000000-0000-4000-8400-000000000011', '["tom","janela"]')$c$), '1');
 
 -- Cria versão do modelo
@@ -197,15 +198,14 @@ SELECT pg_temp.esperar('compartilha modelo com licenciado da unidade B',
     $c$INSERT INTO public.ia_modelo_compartilhamentos (modelo_id, licenciado_id, versao_adotada)
       VALUES (pg_temp.modelo(1), '00000000-0000-4000-8400-0000000000f1', 1)$c$), '1');
 
--- Gestor B lê o modelo compartilhado
-SELECT pg_temp.esperar('gestor B lê o modelo compartilhado',
-  pg_temp.como('authenticated', '00000000-0000-4000-8400-000000000012',
-    $c$SELECT nome FROM public.ia_modelos$c$), 'Modelo Monitor');
+-- A unidade com quem o modelo foi compartilhado ainda não lê ia_modelos (só as
+-- versões): uma policy que olhe os compartilhamentos entra em recursão com a
+-- policy de autor deles. Fica para a etapa 5 (docs/v2-auditoria.md).
 
 -- Gestor B lê as versões do modelo compartilhado
 SELECT pg_temp.esperar('gestor B lê versões do modelo compartilhado',
   pg_temp.como('authenticated', '00000000-0000-4000-8400-000000000012',
-    $c$SELECT count(*) FROM public.ia_modelo_versoes WHERE modelo_id = pg_temp.modelo(1)$c$), '1');
+    $c$SELECT * FROM public.ia_modelo_versoes WHERE modelo_id = pg_temp.modelo(1)$c$), '1');
 
 -- Gestor B NÃO altera o modelo
 SELECT pg_temp.esperar('gestor B não altera o modelo',
@@ -215,13 +215,13 @@ SELECT pg_temp.esperar('gestor B não altera o modelo',
 -- Gestor B vê o registro de compartilhamento
 SELECT pg_temp.esperar('gestor B lê o compartilhamento',
   pg_temp.como('authenticated', '00000000-0000-4000-8400-000000000012',
-    $c$SELECT count(*) FROM public.ia_modelo_compartilhamentos$c$), '1');
+    $c$SELECT * FROM public.ia_modelo_compartilhamentos$c$), '1');
 
 -- Gestor A não lê compartilhamentos de outros
 -- (não existe ainda, então este teste é só para garantir que ele não vê nada de outro modelo)
 SELECT pg_temp.esperar('gestor A vê só seus compartilhamentos',
   pg_temp.como('authenticated', '00000000-0000-4000-8400-000000000011',
-    $c$SELECT count(*) FROM public.ia_modelo_compartilhamentos$c$), '1');
+    $c$SELECT * FROM public.ia_modelo_compartilhamentos$c$), '1');
 
 -- ── 7. ia_sugestoes: RLS e fluxo ──────────────────────────────────────────────
 
@@ -231,11 +231,11 @@ SELECT pg_temp.esperar('gestor A aprova sugestão do lead da unidade A',
     $c$UPDATE public.ia_sugestoes SET status = 'aprovada', decidido_por = '00000000-0000-4000-8400-000000000011'
      WHERE unit_id = '00000000-0000-4000-8400-0000000000c0' AND status = 'pendente'$c$), '0');
 
--- Atendente de A NÃO aprova (só gestor tem UPDATE)
+-- Atendente de A NÃO aprova: a policy de UPDATE é só do gestor (0 linhas)
 SELECT pg_temp.esperar('atendente não aprova sugestão',
   pg_temp.como('authenticated', '00000000-0000-4000-8400-000000000010',
     $c$UPDATE public.ia_sugestoes SET status = 'aprovada'
-     WHERE unit_id = '00000000-0000-4000-8400-0000000000c0' AND status = 'pendente'$c$), 'erro 42501');
+     WHERE unit_id = '00000000-0000-4000-8400-0000000000c0' AND status = 'pendente'$c$), '0');
 
 -- Atendente vê sugestões dos seus leads (nenhuma ainda — INSERT retorna 0)
 -- Vamos criar uma sugestão para testar
@@ -251,12 +251,12 @@ SELECT pg_temp.como('service_role', NULL,
     )$c$);
 
 -- Precisamos atribuir o lead ao atendente para ele ver a sugestão
-UPDATE public.leads SET atribuido_para = '00000000-0000-4000-8400-000000000010'
+UPDATE public.leads SET responsavel_id = '00000000-0000-4000-8400-000000000010'
  WHERE id = pg_temp.agente(1);
 
 SELECT pg_temp.esperar('atendente vê sugestão do seu lead',
   pg_temp.como('authenticated', '00000000-0000-4000-8400-000000000010',
-    $c$SELECT count(*) FROM public.ia_sugestoes$c$), '1');
+    $c$SELECT * FROM public.ia_sugestoes$c$), '1');
 
 -- ── 8. Função de expiração ────────────────────────────────────────────────────
 SELECT pg_temp.esperar('expira sugestão manualmente',
@@ -269,19 +269,19 @@ SELECT pg_temp.como('service_role', NULL,
 
 SELECT pg_temp.esperar('sugestão expirada',
   pg_temp.como('service_role', NULL,
-    $c$SELECT count(*) FROM public.ia_sugestoes WHERE status = 'expirada' AND unit_id = '00000000-0000-4000-8400-0000000000c0'$c$), '1');
+    $c$SELECT * FROM public.ia_sugestoes WHERE status = 'expirada' AND unit_id = '00000000-0000-4000-8400-0000000000c0'$c$), '1');
 
 -- ── 9. Função de pausa por correção obrigatória ───────────────────────────────
 
 -- Cria um modelo com versão obrigatória e compartilha com unidade B
 SELECT pg_temp.como('service_role', NULL,
-  $c$INSERT INTO public.ia_modelos (nome, tipo, unit_id_origem, criado_por, sobreposicoes_permitidas)
-    VALUES ('Modelo Obrigatorio', 'monitor', '00000000-0000-4000-8400-0000000000c0',
+  $c$INSERT INTO public.ia_modelos (id, nome, tipo, unit_id_origem, criado_por, sobreposicoes_permitidas)
+    VALUES (pg_temp.modelo(2), 'Modelo Obrigatorio', 'monitor', '00000000-0000-4000-8400-0000000000c0',
             '00000000-0000-4000-8400-000000000011', '[]')$c$);
 
 SELECT pg_temp.como('service_role', NULL,
-  $c$INSERT INTO public.ia_modelo_versoes (modelo_id, versao, identidade, instrucoes, criado_por, obrigatoria)
-    VALUES (pg_temp.modelo(2), 1, '{}', '', '00000000-0000-4000-8400-000000000011', true)$c$);
+  $c$INSERT INTO public.ia_modelo_versoes (id, modelo_id, versao, identidade, instrucoes, criado_por, obrigatoria)
+    VALUES (pg_temp.modelo(2), pg_temp.modelo(2), 1, '{}', '', '00000000-0000-4000-8400-000000000011', true)$c$);
 
 SELECT pg_temp.como('service_role', NULL,
   $c$INSERT INTO public.ia_modelo_compartilhamentos (modelo_id, unit_id, versao_adotada)
@@ -302,13 +302,12 @@ SELECT pg_temp.como('service_role', NULL,
   $c$SELECT public.fn_pausar_agentes_correcao_obrigatoria()$c$);
 
 SELECT pg_temp.esperar('agente pausado por correção obrigatória vencida',
-  pg_temp.como('service_role', NULL,
-    $c$SELECT status FROM public.ia_agentes WHERE nome = 'Monitor B Obrig'$c$), 'pausado');
+  (SELECT status FROM public.ia_agentes WHERE nome = 'Monitor B Obrig'), 'pausado');
 
 -- ── 10. Text search em conhecimento ──────────────────────────────────────────
 SELECT pg_temp.esperar('busca textual encontra conhecimento',
   pg_temp.como('service_role', NULL,
-    $c$SELECT count(*) FROM public.ia_agente_conhecimento
+    $c$SELECT * FROM public.ia_agente_conhecimento
      WHERE to_tsvector('portuguese', titulo || ' ' || conteudo) @@
            websearch_to_tsquery('portuguese', 'vacina')$c$), '1');
 

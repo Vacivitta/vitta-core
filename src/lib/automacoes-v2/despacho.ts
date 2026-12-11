@@ -1,8 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { isFlagAtiva } from '@/lib/feature-flags'
-import { montarContexto } from './contexto'
-import { executarFluxo } from './engine'
-import type { AutomacaoFluxo, TriggerAutomacao } from './tipos'
+import { isFlagAtiva } from '../feature-flags.ts'
+import { montarContexto } from './contexto.ts'
+import { executarFluxo } from './engine.ts'
+import type { AutomacaoFluxo, TriggerAutomacao } from './tipos.ts'
 
 // analisarConversa vem de @/lib/agentes/monitor/executar: import lazy para
 // evitar dependência circular (despacho → monitor → acoes → mover-etapa → despacho).
