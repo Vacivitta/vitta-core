@@ -373,11 +373,11 @@ export default function QuoteModal({ editing, unitId, userId, products, template
     }
 
     // Disparar automação 'criado' via rota do servidor (mesmo caminho do aceito/recusado)
-    if (!editing && quoteData.lead_id && quoteData.token_publico) {
+    if (!editing && quoteData.lead_id) {
       await fetch('/api/orcamento/respond', {
         method:  'POST',
         headers: { 'Content-Type': 'application/json' },
-        body:    JSON.stringify({ token: quoteData.token_publico, status: 'criado' }),
+        body:    JSON.stringify({ quote_id: quoteData.id, status: 'criado' }),
       })
     }
 
