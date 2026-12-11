@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { EVENTOS_WEBHOOK } from '@/lib/webhooks/eventos'
+import { EVENTOS_WEBHOOK } from '@/lib/webhooks/lista-eventos'
 
 // Configurações › Integrações (V2.0-F): tokens de API do usuário e webhooks
 // de saída da unidade. O token e o segredo aparecem uma vez só, na criação.

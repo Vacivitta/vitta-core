@@ -4,7 +4,7 @@
  */
 import { NextResponse } from 'next/server'
 import { autenticarApi, erroApi, UUID } from '@/lib/api/autenticar'
-import { CAMPOS_LEAD, leadDaApi } from '../route'
+import { CAMPOS_LEAD, leadDaApi } from '@/lib/api/lead'
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await autenticarApi(req)
