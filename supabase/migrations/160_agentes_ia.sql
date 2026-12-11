@@ -60,6 +60,7 @@ REVOKE ALL ON public.unidade_configs FROM PUBLIC, anon, authenticated;
 GRANT SELECT, INSERT, UPDATE ON public.unidade_configs TO authenticated;
 GRANT ALL ON public.unidade_configs TO service_role;
 
+DROP POLICY IF EXISTS unidade_configs_rw ON public.unidade_configs;
 CREATE POLICY unidade_configs_rw ON public.unidade_configs AS PERMISSIVE FOR ALL TO authenticated
   USING (
     (SELECT is_global_admin())
@@ -74,7 +75,7 @@ CREATE POLICY unidade_configs_rw ON public.unidade_configs AS PERMISSIVE FOR ALL
 -- 2. ia_agentes
 -- ═══════════════════════════════════════════════════════════════════════════════
 
-CREATE TABLE public.ia_agentes (
+CREATE TABLE IF NOT EXISTS public.ia_agentes (
   id               uuid            PRIMARY KEY DEFAULT gen_random_uuid(),
   unit_id          uuid            NOT NULL REFERENCES public.units (id) ON DELETE CASCADE,
   tipo             text            NOT NULL CHECK (tipo IN ('monitor', 'assistente')),
@@ -103,9 +104,9 @@ CREATE TABLE public.ia_agentes (
   pausado_motivo   text
 );
 
-CREATE INDEX ia_agentes_unit_id ON public.ia_agentes (unit_id);
-CREATE INDEX ia_agentes_status   ON public.ia_agentes (status);
-CREATE INDEX ia_agentes_modelo   ON public.ia_agentes (modelo_id) WHERE modelo_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS ia_agentes_unit_id ON public.ia_agentes (unit_id);
+CREATE INDEX IF NOT EXISTS ia_agentes_status   ON public.ia_agentes (status);
+CREATE INDEX IF NOT EXISTS ia_agentes_modelo   ON public.ia_agentes (modelo_id) WHERE modelo_id IS NOT NULL;
 
 ALTER TABLE public.ia_agentes ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.ia_agentes FROM PUBLIC, anon, authenticated;
@@ -113,6 +114,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.ia_agentes TO authenticated;
 GRANT ALL ON public.ia_agentes TO service_role;
 
 -- O gestor da unidade gerencia os próprios agentes. Admin global vê tudo.
+DROP POLICY IF EXISTS ia_agentes_rw ON public.ia_agentes;
 CREATE POLICY ia_agentes_rw ON public.ia_agentes AS PERMISSIVE FOR ALL TO authenticated
   USING (
     (SELECT is_global_admin())
@@ -129,7 +131,7 @@ CREATE POLICY ia_agentes_rw ON public.ia_agentes AS PERMISSIVE FOR ALL TO authen
 -- 3. ia_agente_conhecimento
 -- ═══════════════════════════════════════════════════════════════════════════════
 
-CREATE TABLE public.ia_agente_conhecimento (
+CREATE TABLE IF NOT EXISTS public.ia_agente_conhecimento (
   id           uuid            PRIMARY KEY DEFAULT gen_random_uuid(),
   agente_id    uuid            NOT NULL REFERENCES public.ia_agentes (id) ON DELETE CASCADE,
   titulo       text            NOT NULL DEFAULT '',
@@ -140,9 +142,9 @@ CREATE TABLE public.ia_agente_conhecimento (
   atualizado_em timestamptz    NOT NULL DEFAULT now()
 );
 
-CREATE INDEX ia_agente_conhecimento_agente ON public.ia_agente_conhecimento (agente_id);
+CREATE INDEX IF NOT EXISTS ia_agente_conhecimento_agente ON public.ia_agente_conhecimento (agente_id);
 -- Índice de texto em português para busca
-CREATE INDEX ia_agente_conhecimento_tsv ON public.ia_agente_conhecimento USING GIN (to_tsvector('portuguese', titulo || ' ' || conteudo));
+CREATE INDEX IF NOT EXISTS ia_agente_conhecimento_tsv ON public.ia_agente_conhecimento USING GIN (to_tsvector('portuguese', titulo || ' ' || conteudo));
 
 ALTER TABLE public.ia_agente_conhecimento ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.ia_agente_conhecimento FROM PUBLIC, anon, authenticated;
@@ -150,6 +152,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.ia_agente_conhecimento TO authent
 GRANT ALL ON public.ia_agente_conhecimento TO service_role;
 
 -- Acesso pelo agente (que pertence à unidade do usuário)
+DROP POLICY IF EXISTS ia_agente_conhecimento_rw ON public.ia_agente_conhecimento;
 CREATE POLICY ia_agente_conhecimento_rw ON public.ia_agente_conhecimento AS PERMISSIVE FOR ALL TO authenticated
   USING (
     (SELECT is_global_admin())
@@ -170,7 +173,7 @@ CREATE POLICY ia_agente_conhecimento_rw ON public.ia_agente_conhecimento AS PERM
 -- 4. ia_agente_acoes
 -- ═══════════════════════════════════════════════════════════════════════════════
 
-CREATE TABLE public.ia_agente_acoes (
+CREATE TABLE IF NOT EXISTS public.ia_agente_acoes (
   id           uuid    PRIMARY KEY DEFAULT gen_random_uuid(),
   agente_id    uuid    NOT NULL REFERENCES public.ia_agentes (id) ON DELETE CASCADE,
   acao         text    NOT NULL,
@@ -204,6 +207,7 @@ REVOKE ALL ON public.ia_agente_acoes FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON public.ia_agente_acoes TO authenticated, service_role;
 GRANT INSERT, UPDATE, DELETE ON public.ia_agente_acoes TO service_role;
 
+DROP POLICY IF EXISTS ia_agente_acoes_manage ON public.ia_agente_acoes;
 CREATE POLICY ia_agente_acoes_manage ON public.ia_agente_acoes AS PERMISSIVE FOR ALL TO authenticated
   USING (
     (SELECT is_global_admin())
@@ -224,7 +228,7 @@ CREATE POLICY ia_agente_acoes_manage ON public.ia_agente_acoes AS PERMISSIVE FOR
 -- 5. ia_modelos
 -- ═══════════════════════════════════════════════════════════════════════════════
 
-CREATE TABLE public.ia_modelos (
+CREATE TABLE IF NOT EXISTS public.ia_modelos (
   id                  uuid            PRIMARY KEY DEFAULT gen_random_uuid(),
   nome                text            NOT NULL,
   descricao           text,
@@ -242,7 +246,7 @@ CREATE TABLE public.ia_modelos (
   ativo               boolean         NOT NULL DEFAULT true
 );
 
-CREATE INDEX ia_modelos_unit_id_origem ON public.ia_modelos (unit_id_origem);
+CREATE INDEX IF NOT EXISTS ia_modelos_unit_id_origem ON public.ia_modelos (unit_id_origem);
 
 ALTER TABLE public.ia_modelos ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.ia_modelos FROM PUBLIC, anon, authenticated;
@@ -250,6 +254,7 @@ GRANT SELECT ON public.ia_modelos TO authenticated;
 GRANT ALL ON public.ia_modelos TO service_role;
 
 -- Autor (criador) tem acesso total ao seu modelo. Admin global vê tudo.
+DROP POLICY IF EXISTS ia_modelos_author ON public.ia_modelos;
 CREATE POLICY ia_modelos_author ON public.ia_modelos AS PERMISSIVE FOR ALL TO authenticated
   USING (
     (SELECT is_global_admin())
@@ -264,7 +269,7 @@ CREATE POLICY ia_modelos_author ON public.ia_modelos AS PERMISSIVE FOR ALL TO au
 -- 6. ia_modelo_versoes
 -- ═══════════════════════════════════════════════════════════════════════════════
 
-CREATE TABLE public.ia_modelo_versoes (
+CREATE TABLE IF NOT EXISTS public.ia_modelo_versoes (
   id                uuid            PRIMARY KEY DEFAULT gen_random_uuid(),
   modelo_id          uuid            NOT NULL REFERENCES public.ia_modelos (id) ON DELETE CASCADE,
   versao             integer         NOT NULL,
@@ -282,7 +287,7 @@ CREATE TABLE public.ia_modelo_versoes (
   UNIQUE (modelo_id, versao)
 );
 
-CREATE INDEX ia_modelo_versoes_modelo ON public.ia_modelo_versoes (modelo_id);
+CREATE INDEX IF NOT EXISTS ia_modelo_versoes_modelo ON public.ia_modelo_versoes (modelo_id);
 
 ALTER TABLE public.ia_modelo_versoes ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.ia_modelo_versoes FROM PUBLIC, anon, authenticated;
@@ -290,6 +295,7 @@ GRANT SELECT ON public.ia_modelo_versoes TO authenticated;
 GRANT INSERT ON public.ia_modelo_versoes TO service_role;
 
 -- Autor do modelo lê suas versões. Unidades adotantes leem via compartilhamento.
+DROP POLICY IF EXISTS ia_modelo_versoes_author ON public.ia_modelo_versoes;
 CREATE POLICY ia_modelo_versoes_author ON public.ia_modelo_versoes AS PERMISSIVE FOR SELECT TO authenticated
   USING (
     (SELECT is_global_admin())
@@ -305,7 +311,7 @@ CREATE POLICY ia_modelo_versoes_author ON public.ia_modelo_versoes AS PERMISSIVE
 -- 7. ia_modelo_compartilhamentos
 -- ═══════════════════════════════════════════════════════════════════════════════
 
-CREATE TABLE public.ia_modelo_compartilhamentos (
+CREATE TABLE IF NOT EXISTS public.ia_modelo_compartilhamentos (
   id                uuid            PRIMARY KEY DEFAULT gen_random_uuid(),
   modelo_id          uuid            NOT NULL REFERENCES public.ia_modelos (id) ON DELETE CASCADE,
   -- Compartilhamento pode ser por unidade específica ou por licenciado inteiro
@@ -320,9 +326,9 @@ CREATE TABLE public.ia_modelo_compartilhamentos (
   UNIQUE (modelo_id, licenciado_id)
 );
 
-CREATE INDEX ia_modelo_compartilhamentos_modelo ON public.ia_modelo_compartilhamentos (modelo_id);
-CREATE INDEX ia_modelo_compartilhamentos_unit   ON public.ia_modelo_compartilhamentos (unit_id) WHERE unit_id IS NOT NULL;
-CREATE INDEX ia_modelo_compartilhamentos_lic    ON public.ia_modelo_compartilhamentos (licenciado_id) WHERE licenciado_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS ia_modelo_compartilhamentos_modelo ON public.ia_modelo_compartilhamentos (modelo_id);
+CREATE INDEX IF NOT EXISTS ia_modelo_compartilhamentos_unit   ON public.ia_modelo_compartilhamentos (unit_id) WHERE unit_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS ia_modelo_compartilhamentos_lic    ON public.ia_modelo_compartilhamentos (licenciado_id) WHERE licenciado_id IS NOT NULL;
 
 ALTER TABLE public.ia_modelo_compartilhamentos ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.ia_modelo_compartilhamentos FROM PUBLIC, anon, authenticated;
@@ -331,6 +337,7 @@ GRANT ALL ON public.ia_modelo_compartilhamentos TO service_role;
 
 -- Unidades adotantes leem as versões do modelo compartilhado
 -- (movida da seção 6: depende desta tabela)
+DROP POLICY IF EXISTS ia_modelo_versoes_adopted ON public.ia_modelo_versoes;
 CREATE POLICY ia_modelo_versoes_adopted ON public.ia_modelo_versoes AS PERMISSIVE FOR SELECT TO authenticated
   USING (
     modelo_id IN (
@@ -348,12 +355,16 @@ CREATE POLICY ia_modelo_versoes_adopted ON public.ia_modelo_versoes AS PERMISSIV
 
 -- FKs de ia_agentes → modelos, adicionadas depois das tabelas existirem
 ALTER TABLE public.ia_agentes
+  DROP CONSTRAINT IF EXISTS ia_agentes_modelo_fk,
+  DROP CONSTRAINT IF EXISTS ia_agentes_modelo_versao_fk;
+ALTER TABLE public.ia_agentes
   ADD CONSTRAINT ia_agentes_modelo_fk
     FOREIGN KEY (modelo_id) REFERENCES public.ia_modelos (id) ON DELETE SET NULL,
   ADD CONSTRAINT ia_agentes_modelo_versao_fk
     FOREIGN KEY (modelo_versao_id) REFERENCES public.ia_modelo_versoes (id) ON DELETE SET NULL;
 
 -- Autor do modelo gerencia compartilhamentos
+DROP POLICY IF EXISTS ia_modelo_compartilhamentos_author ON public.ia_modelo_compartilhamentos;
 CREATE POLICY ia_modelo_compartilhamentos_author ON public.ia_modelo_compartilhamentos AS PERMISSIVE FOR ALL TO authenticated
   USING (
     (SELECT is_global_admin())
@@ -369,6 +380,7 @@ CREATE POLICY ia_modelo_compartilhamentos_author ON public.ia_modelo_compartilha
   );
 
 -- Unidade afetada lê o próprio registro
+DROP POLICY IF EXISTS ia_modelo_compartilhamentos_read ON public.ia_modelo_compartilhamentos;
 CREATE POLICY ia_modelo_compartilhamentos_read ON public.ia_modelo_compartilhamentos AS PERMISSIVE FOR SELECT TO authenticated
   USING (
     (SELECT is_global_admin())
@@ -386,7 +398,7 @@ CREATE POLICY ia_modelo_compartilhamentos_read ON public.ia_modelo_compartilhame
 -- 8. ia_sugestoes
 -- ═══════════════════════════════════════════════════════════════════════════════
 
-CREATE TABLE public.ia_sugestoes (
+CREATE TABLE IF NOT EXISTS public.ia_sugestoes (
   id             uuid            PRIMARY KEY DEFAULT gen_random_uuid(),
   execucao_id    uuid            NOT NULL REFERENCES public.automacao_execucoes (id) ON DELETE CASCADE,
   agente_id      uuid            NOT NULL REFERENCES public.ia_agentes (id) ON DELETE CASCADE,
@@ -403,11 +415,11 @@ CREATE TABLE public.ia_sugestoes (
   criado_em      timestamptz     NOT NULL DEFAULT now()
 );
 
-CREATE INDEX ia_sugestoes_unit_id      ON public.ia_sugestoes (unit_id);
-CREATE INDEX ia_sugestoes_lead_id      ON public.ia_sugestoes (lead_id);
-CREATE INDEX ia_sugestoes_agente_id    ON public.ia_sugestoes (agente_id);
-CREATE INDEX ia_sugestoes_status       ON public.ia_sugestoes (status);
-CREATE INDEX ia_sugestoes_expira_em    ON public.ia_sugestoes (expira_em) WHERE status = 'pendente';
+CREATE INDEX IF NOT EXISTS ia_sugestoes_unit_id      ON public.ia_sugestoes (unit_id);
+CREATE INDEX IF NOT EXISTS ia_sugestoes_lead_id      ON public.ia_sugestoes (lead_id);
+CREATE INDEX IF NOT EXISTS ia_sugestoes_agente_id    ON public.ia_sugestoes (agente_id);
+CREATE INDEX IF NOT EXISTS ia_sugestoes_status       ON public.ia_sugestoes (status);
+CREATE INDEX IF NOT EXISTS ia_sugestoes_expira_em    ON public.ia_sugestoes (expira_em) WHERE status = 'pendente';
 
 ALTER TABLE public.ia_sugestoes ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.ia_sugestoes FROM PUBLIC, anon, authenticated;
@@ -415,6 +427,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.ia_sugestoes TO authenticated;
 GRANT ALL ON public.ia_sugestoes TO service_role;
 
 -- Gestor da unidade: CRUD completo nas sugestões da unidade
+DROP POLICY IF EXISTS ia_sugestoes_gestor ON public.ia_sugestoes;
 CREATE POLICY ia_sugestoes_gestor ON public.ia_sugestoes AS PERMISSIVE FOR ALL TO authenticated
   USING (
     (SELECT is_global_admin())
@@ -428,6 +441,7 @@ CREATE POLICY ia_sugestoes_gestor ON public.ia_sugestoes AS PERMISSIVE FOR ALL T
   );
 
 -- Atendente: só lê sugestões dos leads que lhe foram atribuídos e estão pendentes
+DROP POLICY IF EXISTS ia_sugestoes_atendente ON public.ia_sugestoes;
 CREATE POLICY ia_sugestoes_atendente ON public.ia_sugestoes AS PERMISSIVE FOR SELECT TO authenticated
   USING (
     status IN ('pendente', 'aprovada', 'recusada', 'expirada')
@@ -442,7 +456,7 @@ CREATE POLICY ia_sugestoes_atendente ON public.ia_sugestoes AS PERMISSIVE FOR SE
 -- 9. ia_agente_conhecimento_link
 -- ═══════════════════════════════════════════════════════════════════════════════
 
-CREATE TABLE public.ia_agente_conhecimento_link (
+CREATE TABLE IF NOT EXISTS public.ia_agente_conhecimento_link (
   agente_id        uuid            NOT NULL REFERENCES public.ia_agentes (id) ON DELETE CASCADE,
   conhecimento_id  uuid            NOT NULL REFERENCES public.ia_agente_conhecimento (id) ON DELETE CASCADE,
   PRIMARY KEY (agente_id, conhecimento_id)
@@ -453,6 +467,7 @@ REVOKE ALL ON public.ia_agente_conhecimento_link FROM PUBLIC, anon, authenticate
 GRANT SELECT, INSERT, DELETE ON public.ia_agente_conhecimento_link TO authenticated;
 GRANT ALL ON public.ia_agente_conhecimento_link TO service_role;
 
+DROP POLICY IF EXISTS ia_agente_conhecimento_link_rw ON public.ia_agente_conhecimento_link;
 CREATE POLICY ia_agente_conhecimento_link_rw ON public.ia_agente_conhecimento_link AS PERMISSIVE FOR ALL TO authenticated
   USING (
     (SELECT is_global_admin())

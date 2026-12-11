@@ -16,9 +16,9 @@ async function usuarioAutorizado(req: NextRequest, supabase: Awaited<ReturnType<
   if (!user) return null
 
   const { data } = await buscarPerfil(supabase, user.id, 'unit_id,perfil')
-  if (!data || (data as any).perfil === 'atendente') return null
+  if (!data || data.perfil === 'atendente') return null
 
-  return { user, unitId: (data as any).unit_id }
+  return { user, unitId: data.unit_id }
 }
 
 // ── PUT ──────────────────────────────────────────────────────────────────────

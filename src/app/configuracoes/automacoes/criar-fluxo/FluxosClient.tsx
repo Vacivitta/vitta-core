@@ -138,14 +138,15 @@ export default function FluxosClient({
   const [execResultado, setExecResultado] = useState<string | null>(null)
 
   // ── Load flows ─────────────────────────────────────────────────────────────
+  // carregando nasce true; as recargas depois de salvar não piscam a lista
   const carregarFluxos = useCallback(async () => {
-    setCarregando(true)
     const res = await fetch('/api/automacoes-v2/fluxos')
     const json = await res.json()
     if (res.ok) setFluxos(json.fluxos)
     setCarregando(false)
   }, [])
 
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- busca na API; o estado só muda depois do await
   useEffect(() => { carregarFluxos() }, [carregarFluxos])
 
   // ── CRUD ───────────────────────────────────────────────────────────────────
@@ -165,7 +166,7 @@ export default function FluxosClient({
     setEditandoId(fluxo.id)
     setNomeFluxo(fluxo.nome)
     setAtivo(fluxo.ativo)
-    setWebhookToken((fluxo as any).webhook_token ?? null)
+    setWebhookToken(fluxo.webhook_token ?? null)
     setDefinicao({
       trigger: fluxo.definicao.trigger,
       condicoes: (fluxo.definicao.condicoes ?? []).map((c, i) => ({

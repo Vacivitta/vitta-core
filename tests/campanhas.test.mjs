@@ -42,9 +42,9 @@ test('campanhas: tipos Campanha, LeadCampanha e MetaEventoFila exportados', () =
 test('campanhas: migration 161 cria tabelas e RLS', () => {
   const content = readSource('supabase', 'migrations', '161_campanhas.sql')
 
-  assert.ok(content.includes('CREATE TABLE public.campanhas'), 'tabela campanhas criada')
-  assert.ok(content.includes('CREATE TABLE public.lead_campanhas'), 'tabela lead_campanhas criada')
-  assert.ok(content.includes('CREATE TABLE public.meta_eventos_fila'), 'tabela meta_eventos_fila criada')
+  assert.ok(content.includes('CREATE TABLE IF NOT EXISTS public.campanhas'), 'tabela campanhas criada')
+  assert.ok(content.includes('CREATE TABLE IF NOT EXISTS public.lead_campanhas'), 'tabela lead_campanhas criada')
+  assert.ok(content.includes('CREATE TABLE IF NOT EXISTS public.meta_eventos_fila'), 'tabela meta_eventos_fila criada')
   assert.ok(content.includes('ENABLE ROW LEVEL SECURITY'), 'RLS habilitado')
   assert.ok(content.includes("CHECK (plataforma IN ('meta', 'google', 'direto', 'outro'))"), 'check de plataforma')
   assert.ok(content.includes("CHECK (origem IN ('utm', 'pixel', 'qr_code', 'direto'))"), 'check de origem')

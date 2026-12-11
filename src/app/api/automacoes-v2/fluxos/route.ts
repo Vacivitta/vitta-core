@@ -8,10 +8,16 @@
  * vê só os fluxos da própria unidade.
  */
 
+import { randomBytes } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { buscarPerfil } from '@/lib/supabase/perfil'
 import type { AutomacaoFluxo } from '@/types/database'
+
+/** 24 bytes em hexadecimal (o formato que a 166 exige). */
+function novoTokenWebhook(): string {
+  return randomBytes(24).toString('hex')
+}
 
 // ── GET ──────────────────────────────────────────────────────────────────────
 
@@ -90,7 +96,7 @@ export async function POST(req: NextRequest) {
         config: definicao.config ?? { loop_max: 10, paralelo: false },
       },
       criado_por: user.id,
-      ...(isWebhook ? { webhook_token: (await supabase.rpc('gerar_webhook_token')).data as string } : {}),
+      ...(isWebhook ? { webhook_token: novoTokenWebhook() } : {}),
     })
     .select('*')
     .single()
@@ -149,9 +155,17 @@ export async function PUT(req: NextRequest) {
     }
   }
 
-  if (definicao?.trigger === 'webhook' && !updateData.webhook_token) {
-    const { data: token } = await supabase.rpc('gerar_webhook_token')
-    updateData.webhook_token = token as string
+  // O token do webhook nasce uma vez e não muda ao salvar: a URL já
+  // configurada no sistema externo continua valendo.
+  if (definicao?.trigger === 'webhook') {
+    const { data: atual } = await supabase
+      .from('automacao_fluxos')
+      .select('webhook_token')
+      .eq('id', id)
+      .eq('unit_id', unitId)
+      .maybeSingle()
+    if (!atual) return NextResponse.json({ error: 'Fluxo não encontrado' }, { status: 404 })
+    if (!atual.webhook_token) updateData.webhook_token = novoTokenWebhook()
   }
 
   const { data, error } = await supabase

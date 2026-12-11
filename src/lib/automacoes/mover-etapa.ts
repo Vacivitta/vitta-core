@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { falha, type ResultadoAutomacao } from './execucao.ts'
-import { despacharEvento } from '@/lib/automacoes-v2'
+import { despacharEvento } from '../automacoes-v2/despacho.ts'
 
 /**
  * Move um lead para outra etapa do funil por automação (evento ou tempo).
@@ -28,10 +28,9 @@ export async function moverLeadDeEtapa(
   if (!stage) return { kind: 'pulado', motivo: 'mal_configurada' }
 
   // Precisamos do unit_id antes do update para o dispatch V2
-  let unitId: string | undefined
   const { data: leadRow } = await supabase
     .from('leads').select('unit_id').eq('id', lead.id).maybeSingle()
-  unitId = leadRow?.unit_id
+  const unitId: string | undefined = leadRow?.unit_id
 
   const { error: updateErr } = await supabase
     .from('leads')
